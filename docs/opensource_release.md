@@ -1,6 +1,6 @@
 # 开源发布清单与发布说明（v0.3.0）
 
-> 仓库：https://github.com/3412809930-bot/fintext-quant-lab
+> 仓库：https://github.com/3412809930-bot/fintext-quant-lab （**已公开**，2026-12-26；Release v0.3.0）
 > 发布定位：学习/教学/研究型量化终端（复试作品 / 作品集），**不是**实盘交易产品或投资建议服务。
 
 ## 1. 发布前检查清单
@@ -13,10 +13,10 @@
 - [x] `requirements.txt` + `constraints.txt` + `requirements.lock.txt`（含 pywebview 6.2.1 等）
 - [x] 测试：`pytest` 23 passed；Streamlit AppTest 12 页无异常；`desktop.py --smoke` 与桌面窗口启动通过
 - [x] 关键数字与文档一致（回测默认缺失因子中性 0；31 因子审计核心 0；预测无稳定优势；归因/安慰剂）
-- [ ] git commit & push 到 `main`
-- [ ] GitHub 仓库由 private 改为 public（`gh repo edit ... --visibility public`）
-- [ ] 创建 GitHub Release `v0.3.0`（tag + 发布说明）
-- [ ] 设置仓库 description / topics（见下）
+- [x] git commit & push 到 `main`（干净 root commit `b48e359`；旧历史仅保留本地 `archive-private` 分支，不推送）
+- [x] GitHub 仓库由 private 改为 public（2026-12-26）
+- [x] 创建 GitHub Release `v0.3.0`：https://github.com/3412809930-bot/fintext-quant-lab/releases/tag/v0.3.0
+- [x] 设置仓库 description / topics（8 个 topics；license 自动识别 MIT）
 
 ## 2. 仓库描述与 topics（建议）
 

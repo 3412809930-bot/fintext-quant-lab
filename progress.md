@@ -93,4 +93,9 @@
 ### 验证与测试
 - `pytest`：20 passed（新增 validation/search/prediction/backtest 测试）。
 - AppTest：12 页先前通过（对抗审查 conditional 语法问题已修，重建后复测通过；最终全量复测待做）。
-- 待办：四经理 red-team Workflow 生成报告 → 写入 `docs/adversarial_review.md`；最终独立验收 Workflow → `docs/release_audit_v0.3.md`；提交 git；清理后台进程/重启桌面或 8501 服务；开始教学。
+- 四经理 red-team Workflow 完成：评分 **60/100（有条件通过）**；报告见 `docs/adversarial_review.md`（摘要+系统回应）、`docs/adversarial_review_full.md`（完整）与 `docs/adversarial_evidence.md`。
+- 红队 P0 修补：量价趋势→量价多因子+去重预设；缺失因子默认中性 0（三口径）；画像按字段覆盖率披露（ROA 30/30 均值 3.53%、四字段 22/30）；`scripts/attribution_audit.py` + `docs/attribution_audit.md`（风格 α +2.5%/t=0.87，匹配随机 P=0.68）；证据包/文档/页面同屏披露。
+- 独立发布验收：3 审计员 + gate 初始 FAIL（1 blocker RQAlpha 示例许可 + 5 must_fix）；全部修复：删除 `scripts/rqalpha_examples/`；修 ROA 旧值、64.1% FAQ、博瑞搜索别名、三处缓存、发布材料；另修 limit_up==0、宽度 NaN、920 代码、desktop 异常处理、中性自选、.gitignore secrets。验收报告 `docs/release_audit_v0.3.md`。
+- 最终自测：pytest **23 passed**；AppTest 12 页 0 异常；搜索回归（601869/688166/600880/007466/016452/000300）；desktop --smoke OK；attribution_evidence/monthly_review 重生成一致。
+- 开源发布：clean root commit `b48e359`（旧历史保留本地 `archive-private` 分支）、tag `v0.3.0`；GitHub 仓库已 PUBLIC，description/topics 已设，Release v0.3.0 已创建：https://github.com/3412809930-bot/fintext-quant-lab/releases/tag/v0.3.0 ；使用教程/开源清单/抖音选题已写。
+- 下一轮：RQAlpha 适配器交叉校验、P0 历史时点成分+退市收益、P1 cninfo 2024–2025 年报/真实披露日/ROE/FCF/文本事件、P2 冲击成本/容量、L0 W2/W3 教学。

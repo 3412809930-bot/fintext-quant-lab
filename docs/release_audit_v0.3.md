@@ -61,4 +61,5 @@
 
 - **原始门禁**：FAIL（1 blocker + 5 must_fix）。
 - **修复后**：blocker 与 must_fix 均完成；关键 nit 已处理；剩余均为已披露的已知局限（P0 PIT、P1 cninfo、RQAlpha 下一轮、P2 成本模型）。**结论：满足“学习/教学/研究型开源发布 + 复试作品演示”标准**；不满足任何“实盘/可复制 alpha”宣称标准——README、方法页、红队报告均已明确不这样宣称。
+- 发布状态（2026-12-26）：仓库已公开（PUBLIC），clean root commit `b48e359`，tag `v0.3.0`，Release 已创建：https://github.com/3412809930-bot/fintext-quant-lab/releases/tag/v0.3.0 。
 - 复验命令：`.venv/Scripts/python.exe -m pytest -q`；`.venv/Scripts/python.exe scripts/attribution_audit.py`；`.venv/Scripts/python.exe desktop.py --smoke`；`AppTest` 全页面（见 `tests/` 与 `docs/attribution_audit.md`）。
