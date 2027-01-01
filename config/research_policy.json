@@ -1,0 +1,109 @@
+{
+  "schema_version": "1.0.0",
+  "policy_version": "research-policy-1.0.1",
+  "effective_from": "2027-01-01",
+  "description": "Research governance policy: sample windows, OOS gate, search budget, multiple-testing policy and human launch gate.",
+  "sample_windows": {
+    "data_start": "2019-01-31",
+    "preregistered_draft_in_sample": [
+      "2019-01-31",
+      "2023-12-31"
+    ],
+    "preregistered_draft_oos": [
+      "2024-01-01",
+      "2026-11-30"
+    ],
+    "legacy_research_end": "2024-12-31",
+    "quasi_oos_start": "2025-01-01",
+    "quasi_oos_end": "2026-11-30",
+    "clean_holdout_start": "2026-12-01",
+    "contamination_note": "docs/preregistration.md (DRAFT) listed 2024 as OOS, but v0.3 reports, attribution audits and screenshots already evaluated 2019-2024 (and price-trend through 2026-09). Under this policy 2024 is reclassified as legacy observed research data (NOT clean OOS); 2025-01-01..2026-11-30 is a quasi-OOS window that requires authorization and is labelled quasi-OOS; only data on/after 2026-12-01 is a clean holdout (not yet available). The OOS gate classifies on realized holding dates (first exec_date .. last next_exec_date): a 2024-12-31 signal held into 2025-02 reads quasi-OOS prices and requires authorization.",
+    "default_backtest_start": "2019-01-31",
+    "default_backtest_end": "2023-12-31"
+  },
+  "oos_gate": {
+    "mode": "authorization_required",
+    "locked_after": "2024-12-31",
+    "unlock_env_var": "FINTEXT_OOS_UNLOCK",
+    "unlock_token": "1",
+    "log_path": "results/oos_access_log.jsonl",
+    "note": "Procedural + logged gate on a local machine; it is NOT OS-level access control. Any backtest whose end date is after locked_after requires authorize_oos=True or the env unlock token, and every authorized access is appended to the access log. Classification/gate also consider realized holding dates when available, so a signal near the boundary whose holding period crosses locked_after is still blocked."
+  },
+  "search_budget": {
+    "max_trials_per_registered_hypothesis": 20,
+    "max_total_trials_per_round": 60,
+    "search_space": {
+      "presets": [
+        "multifactor",
+        "text_alpha",
+        "quality_value",
+        "illiquidity",
+        "price_trend",
+        "price_trend_dedup",
+        "all_factors"
+      ],
+      "top_n": [
+        10,
+        20,
+        30,
+        50
+      ],
+      "cost_bps": [
+        0.0,
+        10.0,
+        20.0,
+        40.0
+      ],
+      "min_amount_cny": [
+        0.0,
+        20000000.0,
+        50000000.0,
+        100000000.0
+      ],
+      "missing_policy": [
+        "zero",
+        "strict",
+        "renormalise"
+      ]
+    },
+    "note": "Any pre-registered hypothesis (id != EXPLORATORY) is capped at max_trials_per_registered_hypothesis completed trials in the trial registry; exceeding the cap raises SearchBudgetExceeded before the next run. EXPLORATORY runs are logged but are not evidence and cannot be cited as confirmatory. A round is one local calendar day: completed+failed trials per day are capped at max_total_trials_per_round across all hypotheses."
+  },
+  "multiple_testing": {
+    "factor_screen": "Benjamini-Hochberg FDR on Newey-West HAC p-values + incremental Fama-MacBeth regression",
+    "backtest": "Deflated Sharpe Ratio (Bailey & Lopez de Prado 2014) when >=2 trials are available; PBO via combinatorial symmetric cross-validation (CSCV) across variants",
+    "alpha": 0.1
+  },
+  "launch_gate": {
+    "default_status": "RESEARCH_ONLY_NOT_APPROVED_FOR_LIVE",
+    "requires_human_approval": true,
+    "approval_record_path": "results/human_approvals.jsonl",
+    "required_fields": [
+      "reviewer",
+      "reviewed_at",
+      "scope",
+      "decision",
+      "evidence_refs",
+      "notes"
+    ],
+    "prohibited_claims": [
+      "实盘可交易业绩",
+      "保证收益",
+      "荐股",
+      "代客理财"
+    ],
+    "required_scopes": [
+      "strategy_launch",
+      "risk_parameters",
+      "core_computation_logic",
+      "config_changes"
+    ]
+  },
+  "hypotheses_file": "config/hypotheses.json",
+  "review": {
+    "status": "PENDING_HUMAN_REVIEW",
+    "reviewed_by": null,
+    "reviewed_at": null,
+    "scope": "research_policy_oos_gate_and_search_budget",
+    "note": "G6: policy gates and search budgets are human-reviewable governance parameters; code never self-approves."
+  }
+}

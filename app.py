@@ -26,9 +26,12 @@ from fintext_quant import (  # noqa: E402
     data_store,
     prediction,
     realtime,
+    registry,
+    rules,
     search,
     status,
 )
+from fintext_quant.audit import audit_to_frame  # noqa: E402
 from fintext_quant.backtest import (  # noqa: E402
     BacktestResult,
     composite_scores,
@@ -36,9 +39,12 @@ from fintext_quant.backtest import (  # noqa: E402
     load_factor_panel,
     run_backtest,
 )
-from fintext_quant.factors import FACTOR_COLUMNS, FACTOR_META, category_counts, factor_label  # noqa: E402
+from fintext_quant.factors import FACTOR_COLUMNS, FACTOR_META, category_counts  # noqa: E402
 from fintext_quant.price_panel import load_price_matrices  # noqa: E402
 from fintext_quant.strategies import STRATEGY_PRESETS  # noqa: E402
+
+DEFAULT_CAPITAL = float(rules.load_market_rules()["demo"]["default_capital_cny"])
+LIMIT_UP_TOL = float(rules.load_market_rules()["market"]["price_limit_rules"]["limit_up_tolerance_abs"])
 
 # ---------------------------------------------------------------------------
 # Palette & CSS
@@ -60,12 +66,31 @@ PLOTLY_CONFIG = {"displayModeBar": False, "scrollZoom": False}
 QUANTILE_COLORS = ["#3b82f6", "#22d3ee", "#22c55e", "#f59e0b", "#f43f5e"]
 
 PERIODS = {
-    "全样本 · 2019–2024": ("2019-01-31", "2024-12-31"),
-    "样本内 · 2019–2023": ("2019-01-31", "2023-12-31"),
-    "样本外 · 2024": ("2024-01-31", "2024-12-31"),
-    "扩展样本 · 2019–2026: 量价": ("2019-01-31", "2026-09-30"),
-    "2024–2026: 量价": ("2024-01-31", "2026-09-30"),
+    "全样本 · 2019–2024（含已观察 2024）": ("2019-01-31", "2024-12-31"),
+    "样本内草案 · 2019–2023": ("2019-01-31", "2023-12-31"),
+    "2024 · 已观察（污染，非干净 OOS）": ("2024-01-31", "2024-12-31"),
+    "准样本外 · 2019–2026: 量价（需授权）": ("2019-01-31", "2026-09-30"),
+    "准样本外 · 2024–2026: 量价（需授权）": ("2024-01-31", "2026-09-30"),
+    # Backtest-safe windows: realized holding period ends on/before 2024-12-31 (no OOS authorization)
+    "预注册草案 · 2019–2023（持有至 2024-02）": ("2019-01-31", "2023-12-31"),
+    "2024 · 信号至 2024-10（持有至 2024-12）": ("2024-01-31", "2024-10-31"),
+    # Requires authorization: realized holding period reads 2025+ prices
+    "全样本 · 2019–2024（持有至 2025-02，需授权）": ("2019-01-31", "2024-12-31"),
 }
+LEGACY_PERIOD_OPTIONS = [
+    "全样本 · 2019–2024（含已观察 2024）",
+    "样本内草案 · 2019–2023",
+    "2024 · 已观察（污染，非干净 OOS）",
+]
+BT_SAFE_OPTIONS = [
+    "预注册草案 · 2019–2023（持有至 2024-02）",
+    "2024 · 信号至 2024-10（持有至 2024-12）",
+]
+BT_AUTH_OPTIONS = [
+    "全样本 · 2019–2024（持有至 2025-02，需授权）",
+    "准样本外 · 2019–2026: 量价（需授权）",
+    "准样本外 · 2024–2026: 量价（需授权）",
+]
 MISSING_POLICIES = {
     "zero": "中性 0（默认）",
     "strict": "严格完整",
@@ -191,16 +216,21 @@ def get_audit(start: str, end: str) -> pd.DataFrame:
 
 @st.cache_data(show_spinner=False)
 def get_backtest(preset: str, top_n: int, start: str, end: str, cost_bps: float,
-                 min_amount: float = 0.0, missing: str = "zero") -> BacktestResult:
+                 min_amount: float = 0.0, missing: str = "zero",
+                 authorize_oos: bool = False, purpose: str = "ui_exploration") -> BacktestResult:
     return run_backtest(preset, top_n=top_n, start=start, end=end, cost_bps=cost_bps,
-                        min_amount=min_amount, missing=missing)
+                        min_amount=min_amount, missing=missing, authorize_oos=authorize_oos,
+                        hypothesis_id="EXPLORATORY", purpose=purpose, source="ui_backtest")
 
 
 @st.cache_data(show_spinner=False)
 def get_cost_sensitivity(preset: str, top_n: int, start: str, end: str,
-                         min_amount: float = 0.0, missing: str = "zero") -> pd.DataFrame:
+                         min_amount: float = 0.0, missing: str = "zero",
+                         authorize_oos: bool = False) -> pd.DataFrame:
     return cost_sensitivity(preset, top_n=top_n, start=start, end=end,
-                            min_amount=min_amount, missing=missing)
+                            min_amount=min_amount, missing=missing,
+                            authorize_oos=authorize_oos, hypothesis_id="EXPLORATORY",
+                            source="ui_cost_sensitivity")
 
 
 @st.cache_data(ttl=600, show_spinner=False)
@@ -249,13 +279,36 @@ def get_experiments() -> list[dict]:
 
 
 @st.cache_data(show_spinner=False)
-def get_evidence_markdown(preset: str, end: str) -> str:
-    return adversarial.build_evidence_markdown(preset=preset, end=end)
+def get_trials() -> list[dict]:
+    return registry.load_trials()
+
+
+def oos_display_authorized() -> bool:
+    """Human consent checkbox in the sidebar; gates optional quasi-OOS displays."""
+    return bool(st.session_state.get("oos_display_consent", False))
 
 
 @st.cache_data(show_spinner=False)
-def get_review_metrics(preset: str, start: str, end: str) -> dict:
-    return adversarial.review_metrics(preset=preset, start=start, end=end)
+def get_governance_meta() -> dict:
+    pol = rules.load_research_policy()
+    return {
+        "rules_version": rules.market_rules_version(),
+        "policy_version": rules.policy_version(),
+        "locked_after": pol["oos_gate"]["locked_after"],
+        "launch_status": registry.launch_status(None)["launch_status"],
+        "market_rules_review_status": registry.launch_status(None)["market_rules_review_status"],
+        "research_policy_review_status": registry.launch_status(None)["research_policy_review_status"],
+    }
+
+
+@st.cache_data(show_spinner=False)
+def get_evidence_markdown(preset: str, end: str, authorize_oos: bool = False) -> str:
+    return adversarial.build_evidence_markdown(preset=preset, end=end, authorize_oos=authorize_oos)
+
+
+@st.cache_data(show_spinner=False)
+def get_review_metrics(preset: str, start: str, end: str, authorize_oos: bool = False) -> dict:
+    return adversarial.review_metrics(preset=preset, start=start, end=end, authorize_oos=authorize_oos)
 
 
 @st.cache_data(show_spinner=False)
@@ -463,8 +516,8 @@ def realtime_board() -> None:
     up = int((q["pct"] > 0).sum())
     down = int((q["pct"] < 0).sum())
     flat = int(len(q) - up - down)
-    lu = int((q["price"] >= q["limit_up"] - 0.005).sum())
-    ld = int((q["price"] <= q["limit_down"] + 0.005).sum())
+    lu = int((q["price"] >= q["limit_up"] - LIMIT_UP_TOL).sum())
+    ld = int((q["price"] <= q["limit_down"] + LIMIT_UP_TOL).sum())
     avg_pct = float(q["pct"].mean())
     items += [
         {"label": "涨跌家数", "value": f"{up} / {down}", "hint": f"上涨 / 下跌 · 平盘 {flat}",
@@ -539,13 +592,14 @@ def render_overview() -> None:
     page_header(
         "研究驾驶舱",
         "A 股量化研究与模拟交易平台 · 年报文本因子 × 多因子 × 严格回测",
-        ["沪深300 股票池", f"{len(FACTOR_COLUMNS)} 个因子", "2019–2024 研究样本", "行情截至 2026-11-30", f"v{config.APP_VERSION}"],
+        ["沪深300 股票池", f"{len(FACTOR_COLUMNS)} 个因子", "2019–2023 安全窗（持有至 2024-02）", "行情截至 2026-11-30", f"v{config.APP_VERSION}"],
     )
     uni = get_universe()
     idx = get_index()
     panel = get_panel()
     summary = get_summary("2019-01-31", "2024-12-31")
-    bt = get_backtest("multifactor", 30, "2019-01-31", "2024-12-31", 10.0)
+    bt = get_backtest("multifactor", 30, "2019-01-31", "2023-12-31", 10.0,
+                      purpose="overview_safe_display")
 
     last = idx.iloc[-1]
     prev = idx.iloc[-2]
@@ -564,7 +618,7 @@ def render_overview() -> None:
         {"label": "默认策略年化", "value": fmt_pct(m["ann_return"]),
          "delta": f"超额 {fmt_pct(m['excess_ann'])} / 年",
          "tone": "pos" if m["excess_ann"] > 0 else "neg",
-         "hint": "多因子增强 · 含10bp成本 · 基准全收益 · 样本内上限（审计核心0）"},
+         "hint": f"多因子增强 · 安全窗 {bt.metrics['start']}→{bt.metrics['end']} · 上限（审计核心0）"},
         {"label": "文本因子覆盖", "value": f"{int(p2023['ln_ai'].notna().sum())} 家",
          "hint": "2023 年报 · 沪深300 样本"},
     ])
@@ -610,8 +664,8 @@ def render_overview() -> None:
     c1, c2 = st.columns([1.65, 1.0], gap="medium")
     with c1:
         section_title("默认策略净值", "多因子增强 · Top 30 · 月度调仓 · 含 10bp 成本 · 基准沪深300全收益 · 初始 = 1")
-        eq = bt.equity / config.DEFAULT_CAPITAL
-        bn = bt.benchmark / config.DEFAULT_CAPITAL
+        eq = bt.equity / DEFAULT_CAPITAL
+        bn = bt.benchmark / DEFAULT_CAPITAL
         fig = go.Figure()
         fig.add_trace(go.Scatter(x=eq.index, y=eq, mode="lines", name="多因子增强",
                                  line=dict(color=BLUE, width=2.3), fill="tozeroy",
@@ -791,7 +845,7 @@ def render_factor_lab() -> None:
         "因子", FACTOR_COLUMNS,
         format_func=lambda f: f"{FACTOR_META[f]['label']} · {FACTOR_META[f]['category']}",
     )
-    period_label = c2.selectbox("样本区间", ["全样本 · 2019–2024", "样本内 · 2019–2023", "样本外 · 2024"], index=0)
+    period_label = c2.selectbox("样本区间", LEGACY_PERIOD_OPTIONS, index=0)
     start, end = PERIODS[period_label]
 
     summary = get_summary(start, end)
@@ -958,7 +1012,7 @@ def render_factor_lab() -> None:
     })
     st.dataframe(audit_disp, width="stretch", hide_index=True, height=520)
     st.caption(
-        "判定规则：IC 的显著性用 Newey-West HAC t（月频滞后 4 期）并在 31 个因子间做 BH-FDR；"
+        "判定规则：IC 的显著性用 Newey-West HAC t（自动滞后 floor(4·(n/100)^(2/9))，60–100 个月≈3 期）并在 31 个因子间做 BH-FDR；"
         "增量 FM 检验 = Fama-MacBeth 月度截面回归，控制 size/value/momentum/low-vol 后排他性检验。"
         "核心候选 = FDR q≤0.10、|平均IC|≥0.02、IC 分年同号率≥60%，且增量 FM 同号且 |FM t|≥1.645；"
         "观察 = q≤0.25 或 |IC|≥0.03 或 |FM t|≥1.645；其余为噪声/弱。最大|相关|≥0.8 标「高相关」。"
@@ -979,36 +1033,62 @@ def render_factor_lab() -> None:
 # Page: Backtest
 # ---------------------------------------------------------------------------
 def render_backtest() -> None:
+    mr = rules.load_market_rules()
+    pol = rules.load_research_policy()
     page_header(
         "策略回测",
-        "月度调仓 · 多因子组合 · 次日收盘成交 · 含交易成本 · 全收益基准",
-        ["向量化回测", "Top N 等权", "全收益基准 H00300", "含成本", "bootstrap 置信区间"],
+        "月度调仓 · 多因子组合 · 次日收盘成交 · 含交易成本 · 全收益基准 · 强制审计表 + 试验登记",
+        ["向量化回测", "Top N 等权", "全收益基准 H00300", "含成本", "审计表硬门禁", f"规则 {mr['rules_version']}"],
     )
-    c1, c2, c3, c4, c5, c6 = st.columns([1.7, 0.62, 1.1, 0.9, 0.95, 1.1], gap="small")
+    authorize_oos = st.checkbox(
+        "启用 2025–2026 准样本外区间（需人工确认；读取会写入 results/oos_access_log.jsonl）",
+        value=False, key="bt_authorize_oos",
+        help="2024 已在 v0.3 被观察，不再是干净样本外；2025-01 起为准样本外，默认锁定。",
+    )
+    c1, c2, c3, c4, c5, c6 = st.columns([1.7, 0.62, 1.25, 0.9, 0.95, 1.1], gap="small")
     preset = c1.selectbox(
         "策略预设", list(STRATEGY_PRESETS.keys()),
         format_func=lambda k: f"{STRATEGY_PRESETS[k]['label']} · {STRATEGY_PRESETS[k]['tagline']}",
     )
-    top_n = c2.selectbox("持仓数量", [10, 20, 30, 50], index=2)
-    if preset.startswith("price_trend"):
-        period_options = ["扩展样本 · 2019–2026: 量价", "2024–2026: 量价", "全样本 · 2019–2024", "样本内 · 2019–2023", "样本外 · 2024"]
+    allowed_top_n = [int(x) for x in mr["execution"]["allowed_top_n"]]
+    default_top_n = int(mr["execution"]["default_top_n"])
+    top_n = c2.selectbox(
+        "持仓数量", allowed_top_n,
+        index=allowed_top_n.index(default_top_n) if default_top_n in allowed_top_n else 0,
+    )
+    if authorize_oos:
+        if preset.startswith("price_trend"):
+            period_options = BT_AUTH_OPTIONS + BT_SAFE_OPTIONS
+        else:
+            period_options = ["全样本 · 2019–2024（持有至 2025-02，需授权）"] + BT_SAFE_OPTIONS
     else:
-        period_options = ["全样本 · 2019–2024", "样本内 · 2019–2023", "样本外 · 2024"]
+        period_options = BT_SAFE_OPTIONS
     period_label = c3.selectbox("回测区间", period_options, index=0)
     start, end = PERIODS[period_label]
-    cost_bps = c4.slider("单边成本 (bps)", 0, 30, 10, step=5)
+    default_cost = int(round(float(mr["costs"]["one_way_cost_bps"])))
+    cost_bps = c4.slider("单边成本 (bps)", 0, 40, min(default_cost, 40), step=5)
+    liq_options = [float(x) / 1e8 for x in pol["search_budget"]["search_space"]["min_amount_cny"]]
     min_liq_yi = c5.selectbox(
-        "20日成交额下限", [0.0, 0.2, 0.5, 1.0], index=0,
+        "20日成交额下限", liq_options, index=0,
         format_func=lambda x: "不限制" if x == 0 else f"≥{x:.1f} 亿",
     )
     min_amount = float(min_liq_yi) * 1e8
+    missing_keys = [k for k in mr["execution"]["missing_factor_policies"] if k in MISSING_POLICIES]
+    default_missing = mr["execution"]["missing_factor_policy"]
     missing = c6.selectbox(
-        "缺失因子处理", list(MISSING_POLICIES.keys()), index=0,
+        "缺失因子处理", missing_keys,
+        index=missing_keys.index(default_missing) if default_missing in missing_keys else 0,
         format_func=lambda k: MISSING_POLICIES[k],
     )
+    # Any checkbox-authorized window passes authorize_oos=True; the gate itself decides
+    # whether realized holding dates cross locked_after (2019–2024 holds into 2025-02) and logs access.
+    oos_flag = bool(authorize_oos)
+    if authorize_oos and not preset.startswith("price_trend"):
+        st.caption("准样本外扩展仅对量价预设开放（基本面/文本面板截至 2023 年报，不能外推到 2025–2026）。")
 
     try:
-        res = get_backtest(preset, int(top_n), start, end, float(cost_bps), min_amount, missing)
+        res = get_backtest(preset, int(top_n), start, end, float(cost_bps), min_amount, missing,
+                           authorize_oos=oos_flag, purpose="ui_backtest")
     except Exception as exc:  # noqa: BLE001
         st.error(f"回测运行失败：{exc!r}")
         return
@@ -1022,8 +1102,8 @@ def render_backtest() -> None:
         f'<div class="info-value">{html.escape(spec["tagline"])}</div>'
         f'<div style="margin-top:8px">{factor_chips}</div>'
         f'<div class="info-desc">样本 {m["start"]} → {m["end"]} · 月度调仓 · Top {res.top_n} 等权 · '
-        f'单边成本 {cost_bps:.0f}bp + 卖出印花税 5bp · 流动性下限 {liq_txt} · '
-        f'缺失因子 {MISSING_POLICIES.get(missing, missing)} · '
+        f'单边成本 {cost_bps:.0f}bp + 卖出印花税 {m["stamp_bps"]:.0f}bp（规则 {m["rules_version"]}）· 流动性下限 {liq_txt} · '
+        f'缺失因子 {MISSING_POLICIES.get(missing, missing)} · 样本阶段 {m.get("sample_stage", "unknown")} · '
         f'基准 沪深300全收益（H00300，含分红）· 无风险利率 {m["risk_free_rate"]:.1%}（假设）</div></div>',
         unsafe_allow_html=True,
     )
@@ -1042,11 +1122,23 @@ def render_backtest() -> None:
         {"label": "平均换手", "value": f"{m['avg_turnover']:.1%}", "hint": f"成本拖累 {fmt_pct(m['total_cost_drag'])}"},
     ])
 
+    a = res.audit
+    mt = a["sample_design"]["multiple_testing"]
+    dsr_txt = f"{mt['deflated_sharpe_prob']:.3f}" if mt.get("deflated_sharpe_prob") is not None else "—"
+    with st.expander("强制审计表（v0.4 硬门禁：数据/对齐/成本/样本/多重检验/尾部风险/治理）", expanded=False):
+        st.caption(
+            f"试验 ID `{a['identity']['trial_id']}` · 规则 `{a['identity']['rules_version']}` · 政策 `{a['identity']['policy_version']}` · "
+            f"数据版本 `{a['identity']['data_version']}` · 代码 `{a['identity']['git_commit']}`（dirty={a['identity']['git_dirty']}）· "
+            f"试验池 n={a['sample_design']['n_trials_total']} · DSR={dsr_txt}（{mt.get('dsr_status')}）· "
+            f"上线状态 `{a['governance']['launch_status']}`。已自动写入 results/trial_registry.jsonl（本地）。"
+        )
+        st.dataframe(audit_to_frame(a), width="stretch", hide_index=True, height=420)
+
     c1, c2 = st.columns([1.65, 1.0], gap="medium")
     with c1:
         section_title("策略净值 vs 沪深300全收益", "初始 = 1 · 日度净值 · 基准含分红再投资")
-        eq = res.equity / config.DEFAULT_CAPITAL
-        bn = res.benchmark / config.DEFAULT_CAPITAL
+        eq = res.equity / DEFAULT_CAPITAL
+        bn = res.benchmark / DEFAULT_CAPITAL
         fig = go.Figure()
         fig.add_trace(go.Scatter(x=eq.index, y=eq, mode="lines", name=res.preset_label,
                                  line=dict(color=BLUE, width=2.3), fill="tozeroy",
@@ -1130,8 +1222,9 @@ def render_backtest() -> None:
 
     c1, c2 = st.columns([1.25, 1.0], gap="medium")
     with c1:
-        section_title("成本敏感性", "同一策略 · 单边成本 0 / 10 / 20 / 40bp · 卖出印花税 5bp")
-        cs = get_cost_sensitivity(preset, int(top_n), start, end, min_amount, missing)
+        cost_list_txt = " / ".join(f"{float(c):.0f}" for c in mr["costs"]["cost_sensitivity_bps"])
+        section_title("成本敏感性", f"同一策略 · 单边成本 {cost_list_txt}bp · 卖出印花税 {m['stamp_bps']:.0f}bp")
+        cs = get_cost_sensitivity(preset, int(top_n), start, end, min_amount, missing, authorize_oos=oos_flag)
         fig = go.Figure()
         fig.add_trace(go.Scatter(
             x=cs["cost_bps"], y=cs["ann_return"] * 100.0, mode="lines+markers",
@@ -1156,14 +1249,19 @@ def render_backtest() -> None:
             {"项目": "年化收益 95% 置信区间", "值": f"[{fmt_pct(m['ann_ci_low'])}, {fmt_pct(m['ann_ci_high'])}]"},
             {"项目": "夏普 95% 置信区间", "值": f"[{m['sharpe_ci_low']:.2f}, {m['sharpe_ci_high']:.2f}]"},
             {"项目": "P(夏普 ≤ 0)", "值": f"{m['p_sharpe_le_0']:.1%}"},
-            {"项目": "本次试验的预设数", "值": f"{len(STRATEGY_PRESETS)} 个（多重尝试需打折）"},
-            {"项目": "基准", "值": "沪深300全收益（H00300）"},
-            {"项目": "未建模约束", "值": "跌停/停牌卖不出、冲击成本、容量"},
+            {"项目": "预设数 / 已记录试验池", "值": f"{len(STRATEGY_PRESETS)} 个预设 · 试验池 n={a['sample_design']['n_trials_total']}"},
+            {"项目": "Deflated Sharpe（多重检验后）", "值": f"{dsr_txt}（{mt.get('dsr_status')}；N={mt.get('n_trials_total')}）"},
+            {"项目": "样本阶段", "值": f"{a['sample_design']['sample_stage']} · 2024 已观察，非干净 OOS"},
+            {"项目": "基准 / 规则", "值": f"沪深300全收益（H00300）· {m['rules_version']}"},
+            {"项目": "未建模约束", "值": "跌停/停牌卖不出、冲击成本、容量、整手、T+1 卖出"},
+            {"项目": "上线状态", "值": a["governance"]["launch_status"]},
         ]
-        st.dataframe(pd.DataFrame(sig_rows), width="stretch", hide_index=True, height=240)
+        st.dataframe(pd.DataFrame(sig_rows), width="stretch", hide_index=True, height=280)
         st.markdown(
-            f'<div class="note-box">置信区间宽、样本只有 72–76 个月，且 {len(STRATEGY_PRESETS)} 个预设是同一数据上试出来的：'
-            '不要把单次回测夏普当作“策略有效”的证据。归因审计显示：量价多因子对 MKT+SMB+HML+MOM+LOWVOL+ILLIQ 的年化 α 仅 +2.5%（t=0.87，R²=0.88），'
+            f'<div class="note-box">置信区间宽、样本只有 60–93 个月，且 {len(STRATEGY_PRESETS)} 个预设是同一数据上试出来的：'
+            '不要把单次回测夏普当作“策略有效”的证据。v0.4 预注册治理审计（2019–2023 样本内，7 预设）显示：'
+            'PBO=0.314，非流动性预设 DSR=0.973 触发“挑战者复核”标记，其余预设未过 0.95；详细结果见 docs/governance_audit.md。'
+            '归因审计显示：量价多因子对 MKT+SMB+HML+MOM+LOWVOL+ILLIQ 的年化 α 仅 +2.5%（t=0.87，R²=0.88），'
             '匹配随机 30 只的毛年化中位 24.1% vs 实际 23.2%（P=0.68）——更像风格 β 而非选股能力。</div>',
             unsafe_allow_html=True,
         )
@@ -1182,14 +1280,18 @@ def render_backtest() -> None:
         st.dataframe(pd_disp, width="stretch", hide_index=True)
 
     st.markdown(
-        '<div class="note-box"><b>⚠️ 预设与审计口径：</b>策略预设沿用 v0.2 的因子组合，尚未按 v0.3 审计重构；'
+        f'<div class="note-box"><b>⚠️ 预设与审计口径：</b>策略预设沿用 v0.2 的因子组合，尚未按 v0.3 审计重构；'
         '当前 2019–2024 审计下核心候选为 0（观察 7、噪声/弱 24），预设中可能包含审计为噪声/弱或高相关的因子。'
-        '回测收益只能作为研究演示与上限估计，不代表可复现 alpha；归因/消融/安慰剂见 docs/attribution_audit.md。<br><br>'
+        '回测收益只能作为研究演示与上限估计，不代表可复现 alpha；归因/消融/安慰剂见 docs/attribution_audit.md，'
+        '预注册多重检验见 docs/governance_audit.md。<br><br>'
         '缺失因子：默认中性 0（旧版权重重归一会让缺动量的新上市股票偏向剩余因子）；可选严格完整/旧口径对照。<br><br>'
         '研究级回测说明：信号在月末收盘生成，次一交易日收盘成交；'
         '持有期间为下一调仓日的执行日；剔除停牌与涨停标的（可选 20 日成交额下限）；成本包含单边佣金/滑点与卖出印花税；'
-        '基准为沪深300全收益（H00300，含分红）；夏普使用假设无风险利率 1.5%。'
-        '<b>未模拟跌停卖不出、冲击成本与容量限制；回测使用当前沪深300成分股回溯，存在幸存者偏差，结果不代表真实可交易收益。</b></div>',
+        f'基准为沪深300全收益（H00300，含分红）；夏普使用假设无风险利率 {m["risk_free_rate"]:.1%}。'
+        '<b>未模拟跌停卖不出、冲击成本与容量限制；回测使用当前沪深300成分股回溯，存在幸存者偏差，结果不代表真实可交易收益。</b><br><br>'
+        'v0.4 治理硬门禁：每次回测强制生成并校验审计表（缺字段直接失败）并写入本地 trial registry；'
+        '按“实现持有窗口”判定：最后持有日（next_exec_date）晚于 2024-12-31 的窗口默认锁定，需勾选授权并记录访问日志；策略上线需人工审批（默认 RESEARCH_ONLY_NOT_APPROVED_FOR_LIVE）。'
+        f'市场规则/成本/涨跌停容差见 config/market_rules.json（当前 {m["rules_version"]}），研究政策见 config/research_policy.json。</div>',
         unsafe_allow_html=True,
     )
     disclaimer()
@@ -1332,7 +1434,7 @@ def render_prediction() -> None:
             {"基准": "站上/跌破 200 日线", "准确率": fmt_pct(mm["rule_acc"]), "AUC": "—", "Brier": "—"},
         ])
         st.dataframe(base_disp, width="stretch", hide_index=True, height=220)
-        st.caption(f"多数类基准来自每个滚动窗口的训练集；全猜涨/跌为整个样本外区间。")
+        st.caption("多数类基准来自每个滚动窗口的训练集；全猜涨/跌为整个样本外区间。")
     with c3:
         st.markdown('<div class="section-sub">加入市场宽度（7 因子）</div>', unsafe_allow_html=True)
         wb_disp = pd.DataFrame([
@@ -1377,9 +1479,13 @@ def render_prediction() -> None:
         st.dataframe(_sig_disp(bottom), width="stretch", hide_index=True, height=360)
         st.caption("得分 = 动量、低波动、非流动性四个量价因子的 rank 标准化等权合成；它是排序分数，不是概率，也不含风险控制。")
 
-    bt = get_backtest("price_trend", 30, "2019-01-31", "2026-09-30", 10.0)
+    _oos_ok = oos_display_authorized()
+    _bt_end = "2026-09-30" if _oos_ok else "2023-12-31"
+    bt = get_backtest("price_trend", 30, "2019-01-31", _bt_end, 10.0,
+                      authorize_oos=_oos_ok, purpose="prediction_page_history_display")
+    _scope_note = "" if _oos_ok else "（未勾选侧栏准样本外授权：默认安全窗 2019–2023，持有至 2024-02）"
     st.markdown(
-        f'<div class="note-box">历史检验（量价多因子策略，2019-01-31 → 2026-09-30，含当前成分股幸存者偏差，基准为沪深300全收益）：'
+        f'<div class="note-box">历史检验（量价多因子策略，{bt.metrics["start"]} → {bt.metrics["end"]}{_scope_note}，含当前成分股幸存者偏差，基准为沪深300全收益）：'
         f'年化 {fmt_pct(bt.metrics["ann_return"])} · 夏普 {bt.metrics["sharpe"]:.2f} · 月度胜率 {bt.metrics["monthly_win_rate"]:.1%} · '
         f'最大回撤 {fmt_pct(bt.metrics["max_drawdown"])} · 相对基准超额 {fmt_pct(bt.metrics["excess_ann"])}。'
         '注意：这是回测结果，不是未来收益承诺；单因子 IC 通常只有 0.02–0.05。模型信号仅供研究，不构成买卖建议。</div>',
@@ -1498,9 +1604,14 @@ def render_text_alpha() -> None:
 # Page: Paper trading
 # ---------------------------------------------------------------------------
 def render_paper() -> None:
-    page_header("模拟交易", "量价多因子策略 · 纸面组合（历史仿真）", ["模拟盘", "非实盘", "初始 ¥1,000,000", "2024–2026"])
+    _oos_ok = oos_display_authorized()
+    _p_end = "2026-09-30" if _oos_ok else "2024-10-31"
+    page_header("模拟交易", "量价多因子策略 · 纸面组合（历史仿真）", ["模拟盘", "非实盘", "初始 ¥1,000,000", "2024–2026" if _oos_ok else "2024 安全窗"])
+    if not _oos_ok:
+        st.info("模拟盘 2025–2026 属准样本外、默认锁定：当前只显示 2024 安全窗口（信号至 2024-10，持有至 2024-12）。在左侧勾选「授权查看准样本外展示」可查看完整 2024–2026（访问会记日志）。")
     try:
-        res = get_backtest("price_trend", 30, "2024-01-31", "2026-09-30", 10.0)
+        res = get_backtest("price_trend", 30, "2024-01-31", _p_end, 10.0,
+                           authorize_oos=_oos_ok, purpose="paper_page_display")
     except Exception as exc:  # noqa: BLE001
         st.error(f"模拟盘回测失败：{exc!r}")
         return
@@ -1508,12 +1619,11 @@ def render_paper() -> None:
     latest_signal = res.periods.iloc[-1]["signal_date"]
     latest_exec = res.periods.iloc[-1]["exec_date"]
     latest = res.latest_holdings.copy()
-    bench_val = float(res.benchmark.iloc[-1])
 
     render_kpis([
         {"label": "账户净值", "value": f"¥{res.equity.iloc[-1]:,.0f}",
          "delta": f"累计 {fmt_pct(m['total_return'])}", "tone": "pos" if m["total_return"] > 0 else "neg",
-         "hint": f"初始 ¥{config.DEFAULT_CAPITAL:,.0f}"},
+         "hint": f"初始 ¥{DEFAULT_CAPITAL:,.0f}"},
         {"label": "年化收益", "value": fmt_pct(m["ann_return"]), "hint": f"同期基准 {fmt_pct(m['bench_ann_return'])}"},
         {"label": "最大回撤", "value": fmt_pct(m["max_drawdown"]), "tone": "neg", "hint": f"夏普 {m['sharpe']:.2f}"},
         {"label": "相对沪深300", "value": fmt_pct(m["excess_ann"]),
@@ -1525,8 +1635,8 @@ def render_paper() -> None:
     c1, c2 = st.columns([1.65, 1.0], gap="medium")
     with c1:
         section_title("模拟盘净值", f"{m['start']} → {m['end']} · 初始 = 1")
-        eq = res.equity / config.DEFAULT_CAPITAL
-        bn = res.benchmark / config.DEFAULT_CAPITAL
+        eq = res.equity / DEFAULT_CAPITAL
+        bn = res.benchmark / DEFAULT_CAPITAL
         fig = go.Figure()
         fig.add_trace(go.Scatter(x=eq.index, y=eq, mode="lines", name="模拟盘",
                                  line=dict(color=GREEN, width=2.3), fill="tozeroy",
@@ -1807,9 +1917,12 @@ def render_adversarial() -> None:
         '下面所有质疑都是“红队视角”，不是对股票的推荐或交易指令。</div>',
         unsafe_allow_html=True,
     )
+    _oos_ok = oos_display_authorized()
+    _end_pt = "2026-09-30" if _oos_ok else "2023-12-31"
+    _end_mf = "2024-12-31" if _oos_ok else "2023-12-31"
     try:
-        ev_pt = get_review_metrics("price_trend", "2019-01-31", "2026-09-30")
-        ev_mf = get_review_metrics("multifactor", "2019-01-31", "2024-12-31")
+        ev_pt = get_review_metrics("price_trend", "2019-01-31", _end_pt, authorize_oos=_oos_ok)
+        ev_mf = get_review_metrics("multifactor", "2019-01-31", _end_mf, authorize_oos=_oos_ok)
         render_kpis([
             {"label": "当前模拟组合 · 年化换手", "value": f"{ev_pt['annualized_turnover']:.1f} 倍",
              "hint": f"月度换手 {ev_pt['avg_turnover_monthly']:.1%} · 隐含持有约 {ev_pt['implied_holding_months']:.1f} 个月"},
@@ -1820,7 +1933,7 @@ def render_adversarial() -> None:
              "hint": f"夏普 {ev_pt['sharpe']:.2f} · 最大回撤 {fmt_pct(ev_pt['max_drawdown'])}"},
             {"label": "多因子研究组合 · 超额", "value": fmt_pct(ev_mf["excess_ann"]),
              "tone": "pos" if ev_mf["excess_ann"] > 0 else "neg",
-             "hint": f"2019–2024 · 年化换手 {ev_mf['annualized_turnover']:.1f} 倍 · 夏普 {ev_mf['sharpe']:.2f}"},
+             "hint": f"{ev_mf['start']}→{ev_mf['end']} · 年化换手 {ev_mf['annualized_turnover']:.1f} 倍 · 夏普 {ev_mf['sharpe']:.2f}"},
         ])
     except Exception as exc:  # noqa: BLE001
         st.warning(f"自动指标暂不可用：{exc!r}")
@@ -1847,8 +1960,10 @@ def render_adversarial() -> None:
             st.info("尚未生成 red-team 报告。请运行对抗审查生成流程，或先查看右侧自动证据包。")
     with c2:
         section_title("自动证据包", "系统自动计算，页面实时生成（可复算）")
-        st.markdown(get_evidence_markdown("price_trend", "2026-09-30"))
-        with st.expander("多因子增强（2019–2024）自动证据摘要"):
+        if not _oos_ok:
+            st.caption("未勾选侧栏准样本外授权：证据包使用安全窗口（量价 2019–2023，持有至 2024-02）。完整 2026-09-30 证据需勾选授权（记日志）。")
+        st.markdown(get_evidence_markdown("price_trend", _end_pt, authorize_oos=_oos_ok))
+        with st.expander(f"多因子增强（{ev_mf['start']}→{ev_mf['end']}）自动证据摘要"):
             if "ev_mf" in locals():
                 fp = ev_mf.get("fundamental_profile") or {}
                 if fp:
@@ -1942,14 +2057,17 @@ def render_status() -> None:
     warn_html = "".join(f"<li>{html.escape(w)}</li>" for w in stt["warnings"])
     st.markdown(f'<div class="note-box"><b>已知数据与口径警告：</b><ul style="margin:6px 0 0 18px">{warn_html}</ul></div>', unsafe_allow_html=True)
 
-    section_title("③ 模拟组合状态", "量价多因子 · 2024-01-31 → 2026-09-30 历史仿真（非实盘、不接券商）")
+    _oos_ok = oos_display_authorized()
+    _st_end = "2026-09-30" if _oos_ok else "2024-10-31"
+    section_title("③ 模拟组合状态", f"量价多因子 · 2024-01-31 → {_st_end} 历史仿真（非实盘、不接券商）" + ("" if _oos_ok else " · 未授权仅安全窗"))
     try:
-        bt = get_backtest("price_trend", 30, "2024-01-31", "2026-09-30", 10.0)
+        bt = get_backtest("price_trend", 30, "2024-01-31", _st_end, 10.0,
+                          authorize_oos=_oos_ok, purpose="status_page_paper_display")
         m = bt.metrics
         render_kpis([
             {"label": "账户净值", "value": f"¥{bt.equity.iloc[-1]:,.0f}",
              "delta": f"累计 {fmt_pct(m['total_return'])}", "tone": "pos" if m["total_return"] > 0 else "neg",
-             "hint": f"初始 ¥{config.DEFAULT_CAPITAL:,.0f}"},
+             "hint": f"初始 ¥{DEFAULT_CAPITAL:,.0f}"},
             {"label": "最新信号 / 成交", "value": str(bt.periods.iloc[-1]["signal_date"].date()),
              "hint": f"成交日 {bt.periods.iloc[-1]['exec_date'].date()} · 持有 {len(bt.latest_holdings)} 只"},
             {"label": "年化 / 回撤", "value": f"{fmt_pct(m['ann_return'])} / {fmt_pct(m['max_drawdown'])}",
@@ -1988,6 +2106,53 @@ def render_status() -> None:
         '禁止看着回测结果反复调参直到好看——那会重新制造伪相关。所有日志在 results/experiment_log.jsonl（本地）。</div>',
         unsafe_allow_html=True,
     )
+
+    section_title("⑤ 治理门禁 · 试验登记（v0.4）", "强制审计表 · 全部试验入库（含失败）· OOS 隔离 · 版本化规则 · 人工上线门禁")
+    gmeta = get_governance_meta()
+    trials = get_trials()
+    counts: dict[str, int] = {}
+    for tr in trials:
+        counts[str(tr.get("status", "unknown"))] = counts.get(str(tr.get("status", "unknown")), 0) + 1
+    render_kpis([
+        {"label": "规则版本（市场/成本）", "value": str(gmeta["rules_version"]),
+         "hint": "config/market_rules.json · 含 schema/默认值/版本"},
+        {"label": "研究政策 / OOS 锁定", "value": str(gmeta["policy_version"]),
+         "hint": f"结束日期 > {gmeta['locked_after']} 需授权并记入 oos_access_log"},
+        {"label": "试验登记（本地）", "value": f"{len(trials)} 条",
+         "hint": f"completed {counts.get('completed', 0)} · failed {counts.get('failed', 0)} · blocked {counts.get('blocked', 0)}"},
+        {"label": "上线门禁", "value": "仅研究" if not str(gmeta["launch_status"]).startswith("APPROVED") else "已人工批准",
+         "hint": f"{gmeta['launch_status']} · rules={gmeta['market_rules_review_status']} · policy={gmeta['research_policy_review_status']}"},
+    ])
+    if trials:
+        trows = []
+        for tr in trials[-10:][::-1]:
+            res = tr.get("result") or {}
+            params = tr.get("params") or {}
+            trows.append({
+                "时间": tr.get("timestamp", ""),
+                "试验ID": tr.get("trial_id", ""),
+                "预设": params.get("preset", "—"),
+                "假设": tr.get("hypothesis_id", ""),
+                "样本阶段": tr.get("stage", ""),
+                "状态": tr.get("status", ""),
+                "年化": f"{res.get('ann_return'):.1%}" if isinstance(res.get("ann_return"), (int, float)) else "—",
+                "夏普": f"{res.get('sharpe'):.2f}" if isinstance(res.get("sharpe"), (int, float)) else "—",
+                "commit": tr.get("git_commit") or "—",
+                "数据版本": str(tr.get("data_version", ""))[:20],
+                "失败原因": (str(tr.get("failure_reason") or ""))[:60],
+            })
+        st.dataframe(pd.DataFrame(trows), width="stretch", hide_index=True)
+    else:
+        st.info("尚无试验登记。运行 `scripts/governance_audit.py` 或任意回测后自动写入 results/trial_registry.jsonl。")
+    st.markdown(
+        '<div class="note-box"><b>v0.4 硬门禁：</b>① 回测强制输出审计表，缺字段直接失败；② 所有试验（含失败/被拦截）写入 '
+        'results/trial_registry.jsonl（参数、数据版本哈希、git commit、结果、失败原因、假设/预算）；'
+        '③ OOS 隔离：2025-01-01 起为准样本外，未授权读取直接拒绝并记录；④ 交易时间/涨跌停/费用/最小变动价位/结算规则'
+        '全部在 config/market_rules.json 版本化（未建模项显式标注）；⑤ 安全静态检查 `scripts/security_check.py`；'
+        '⑥ 策略上线、风控参数、核心计算逻辑必须人工复核，默认状态 RESEARCH_ONLY_NOT_APPROVED_FOR_LIVE。'
+        '预注册多重检验结果见 docs/governance_audit.md（2019–2023：PBO=0.314；非流动性预设触发挑战者复核，不代表可上线）。</div>',
+        unsafe_allow_html=True,
+    )
     disclaimer()
 
 
@@ -1995,10 +2160,12 @@ def render_status() -> None:
 # Page: Methodology
 # ---------------------------------------------------------------------------
 def render_methodology() -> None:
+    mr = rules.load_market_rules()
+    pol = rules.load_research_policy()
     page_header(
         "方法与数据",
-        "数据来源、统计口径、回测假设、对抗审查与局限性",
-        ["透明 · 可复现", "HAC / FDR / Bootstrap", "RQAlpha + 全收益基准", "研究级回测"],
+        "数据来源、统计口径、回测假设、治理硬门禁、对抗审查与局限性",
+        ["透明 · 可复现", "HAC / FDR / Bootstrap", "RQAlpha + 全收益基准", "审计表 + 试验登记", f"规则 {mr['rules_version']}"],
     )
     st.markdown(
         f"""
@@ -2007,7 +2174,8 @@ def render_methodology() -> None:
 <div class="info-desc">
 <b>数据层</b>：RQAlpha 数据包（2017–2026 个股日线/涨跌停/停牌；2005–2026 指数与全收益指数 H00300）+ 2015–2023 年报文本与基本面面板 + 腾讯公开实时行情/基金净值 + 东方财富基金净值历史。
 <b>因子层</b>：量价、基本面、治理、ESG、文本五类共 {len(FACTOR_COLUMNS)} 个因子，全部按「越高越有吸引力」方向整理，打分前做横截面 rank 标准化；因子评价新增 Newey-West HAC、BH-FDR、block bootstrap、Fama-MacBeth 增量检验与因子聚类。
-<b>回测层</b>：月度调仓、Top N 等权、次日收盘成交、全收益基准、单边成本与卖出印花税、流动性下限与成本敏感性、block bootstrap 置信区间。
+<b>回测层</b>：月度调仓、Top N 等权、次日收盘成交、全收益基准、单边成本与卖出印花税、流动性下限与成本敏感性、block bootstrap 置信区间；每次运行强制生成/校验审计表并写入 trial registry。
+<b>治理层</b>：版本化市场规则（config/market_rules.json）、研究政策（config/research_policy.json）、预注册假设（config/hypotheses.json）、DSR/PBO、OOS 门禁与访问日志、人工上线门禁（默认研究-only）。
 <b>预测层</b>：2005–2026 指数方向的滚动样本外 Logistic 模型（6 因子主模型 + 7 因子宽度对照），输出概率、校准、适当评分规则、系数与 log-odds 贡献拆解。
 <b>交互层</b>：本地桌面应用（pywebview 窗口壳，复用 Streamlit 页面）与浏览器兼容模式；统一智能搜索（股票/基金/ETF/指数）。
 <b>审查层</b>：who-is-the-best-manager 四位基金经理独立红队 + 自动证据包 + 全面验收清单。
@@ -2033,19 +2201,47 @@ def render_methodology() -> None:
         rows.append({"因子": m["label"], "代码": f, "类别": m["category"], "方向": m["direction"],
                      "公式": m["formula"], "说明": m["desc"]})
     st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
-    st.markdown("#### 回测假设")
+    st.markdown("#### 回测假设（版本化：config/market_rules.json）")
     st.markdown(
-        "- 信号在每月最后一个交易日收盘生成；在 **下一交易日收盘** 成交；\n"
-        "- 等权持有 Top N，月度调仓；\n"
-        "- 剔除执行日停牌（成交量 0）和涨停（收盘价 ≥ 涨停价）的买入标的；可选 20 日成交额下限；\n"
-        "- 成本：单边佣金/滑点（默认 10bp）+ 卖出印花税 5bp，并提供 0/10/20/40bp 成本敏感性；\n"
-        "- 基准：沪深300**全收益**指数 H00300（含分红再投资）；无风险利率假设 1.5%（仅用于夏普）；\n"
-        "- 显著性：月收益 circular block bootstrap（block=6，1500 次）给出年化/夏普 95% 置信区间与 P(Sharpe≤0)；\n"
-        "- 未模拟跌停卖不出、冲击成本、容量约束、融券卖空；未做行业中性化或组合优化。"
+        f"- **规则版本**：`{mr['rules_version']}`（schema {mr['schema_version']}）；研究政策 `{pol['policy_version']}`。\n"
+        f"- 信号在每月最后一个交易日收盘生成；在 **下一交易日收盘** 成交；\n"
+        f"- 等权持有 Top N（搜索空间 {mr['execution']['allowed_top_n']}），月度调仓；\n"
+        f"- 剔除执行日停牌（成交量 0）和涨停（收盘价 ≥ 涨停价，容差 {mr['market']['price_limit_rules']['limit_up_tolerance_abs']}）的买入标的；"
+        f"可选 {mr['execution']['liquidity_floor']['adv_window_days']} 日成交额下限；\n"
+        f"- 成本：单边佣金/滑点合并假设 **{mr['costs']['one_way_cost_bps']:.1f}bp** + 卖出印花税 **{mr['costs']['stamp_duty_bps_sell']:.1f}bp**（平铺口径），"
+        f"并提供 {'/'.join(f'{float(c):.0f}' for c in mr['costs']['cost_sensitivity_bps'])}bp 成本敏感性；\n"
+        f"- 基准：沪深300**全收益**指数 H00300（含分红再投资）；无风险利率假设 {mr['statistics']['risk_free_rate_annual']:.1%}（仅用于夏普）；\n"
+        f"- 显著性：月收益 circular block bootstrap（block={mr['statistics']['bootstrap_block_months']}，{mr['statistics']['bootstrap_draws']} 次）"
+        f"给出年化/夏普 95% 置信区间与 P(Sharpe≤0)；另报 Deflated Sharpe（DSR）与 PBO；\n"
+        f"- 未模拟：跌停/停牌卖不出、冲击成本（容量仅指示性 ADV 代理）、整手 {mr['market']['lot_size_shares']} 股、T+1 卖出约束、ST 过滤、融券卖空；"
+        f"未做行业中性化或组合优化。**印花税历史 10bp（2023-08-28 前）未默认启用**，平铺 5bp 会低估 2023-08 前成本（见 market_rules.json 的 schedule）。"
+    )
+    st.markdown("#### 治理硬门禁（v0.4）")
+    st.markdown(
+        "- **强制审计表（G1）**：`run_backtest` 返回前必须生成并校验审计表（`src/fintext_quant/audit.py`），"
+        "覆盖数据区间/频率/标的池/幸存者偏差、时间对齐与未来函数检查、成本/滑点/成交假设/换手/容量、"
+        "样本阶段/walk-forward/试验总数/多重检验、回撤/夏普/收益分布/尾部风险；缺字段直接抛 `AuditTableError`。\n"
+        "- **全部试验落库（G2）**：每次回测（含失败/被拦截）追加到本地 `results/trial_registry.jsonl`："
+        "参数、数据版本 SHA-256、git commit + dirty 标记、规则/政策版本、结果、失败原因、假设 ID、来源。\n"
+        "- **OOS 隔离（G3）**：按实现持有窗口（首个 exec_date 至最后 next_exec_date）判定；2025-01-01 起为准样本外，请求结束日或实现持有结束日 > 2024-12-31 的回测必须显式 `authorize_oos=True` 或环境变量 "
+        "`FINTEXT_OOS_UNLOCK=1`，且每次授权访问写入 `results/oos_access_log.jsonl`。"
+        "**诚实声明**：v0.3 已观察过 2019–2024（量价到 2026-09），因此 2024 不再是干净样本外，2025–2026 也只是准样本外；"
+        "唯一干净 holdout 是 2026-12-01 之后的未来数据；本门禁是本地程序化+日志门禁，不是操作系统级权限隔离。\n"
+        "- **领域规则版本化（G4）**：交易时段、涨跌停、费用、最小变动价位、结算规则、执行/成本/统计默认值全部在 "
+        "`config/market_rules.json`（含 JSON Schema、默认值、rules_version）；未建模项显式标注 modeled=false。\n"
+        "- **安全隔离（G5）**：`scripts/security_check.py` 静态扫描隐私/密钥/绝对个人路径、核心离线模块不得 import 网络库、"
+        "`.gitignore` 必须覆盖 data/ results/ .env；运行时外部请求只发送证券代码到公开行情接口，不发送策略/因子/信号。\n"
+        "- **人工上线门禁（G6）**：`registry.launch_status()` 默认 `RESEARCH_ONLY_NOT_APPROVED_FOR_LIVE`；"
+        "只有人工写入 `results/human_approvals.jsonl`（reviewer/reviewed_at/scope/decision/evidence_refs/notes）才会变为 approved；代码永不自动批准。\n"
+        "- **预注册多重检验（v0.4 首次结果）**：假设 `H-2027-01-OVERFIT` 在 2019-01-31..2023-12-31 样本内运行 7 个预设；"
+        "PBO=0.314；DSR(N=7)：非流动性 0.973（≥0.95）→ 触发“挑战者复核”标记，量价去重 0.950、量价 0.936、多因子 0.874；"
+        "详见 `docs/governance_audit.md`。**被标记 ≠ 可上线**；它仍需 P0 历史成分/退市收益、真实冲击成本与人工复核。\n"
+        "- **已知口径局限**：grep 式流程不替代真实 OS 权限；flat 5bp 印花税、无 RQAlpha 撮合、无 PIT 成分/退市收益等仍未解决，"
+        "全部写入每份审计表 `governance.limitations` 与 `unverified_items`。"
     )
     st.markdown("#### 统计口径整改（v0.3）")
     st.markdown(
-        "- **伪相关 / 多重检验**：因子显著性不再用 `|t|≥2` 直接下结论；月度 IC 用 Newey-West HAC t（滞后 4 期），31 个因子做 Benjamini-Hochberg FDR；"
+        "- **伪相关 / 多重检验**：因子显著性不再用 `|t|≥2` 直接下结论；月度 IC 用 Newey-West HAC t（自动滞后规则，60–100 个月≈3 期），31 个因子做 Benjamini-Hochberg FDR；"
         "高相关因子做聚类与有效独立因子数（参与率）度量。\n"
         "- **增量检验**：对每个因子做 Fama-MacBeth 月度截面回归，控制小市值、价值、12-1 动量、低波动后，看增量斜率是否仍显著；"
         "原先的“核心候选 2 个（非流动性对）”在控制后增量 FM t 仅约 1.02/0.40，降至「观察 · 高相关」；当前样本下没有因子达到「核心候选」门槛。\n"
@@ -2063,8 +2259,11 @@ def render_methodology() -> None:
     st.markdown("#### 局限与风险")
     st.markdown(
         "- **幸存者偏差（最重要）**：股票池是 2026-12 的沪深300 当前成分，回溯 2019–2024 忽略了已退市/被调出的股票，会系统性高估收益；非流动性策略尤其受影响。\n"
+        "- **样本外污染**：v0.3 已观察 2019–2024（量价至 2026-09）；`docs/preregistration.md` 草案里的“2024 样本外”已被污染，v0.4 重新归类为 legacy；"
+        "2025–2026 为准样本外（需授权+日志），唯一干净 holdout 为 2026-12-01 之后。\n"
+        "- **成本口径**：单边佣金+滑点 10bp 为合并假设；印花税默认平铺 5bp，未按 2023-08-28 前 10bp 历史分段（配置中已提供 schedule，待重算基线后启用）。\n"
         "- **数据范围**：文本/基本面面板截至 2023 年报；2024–2025 年报尚未重建；含基本面/文本因子的最后有效截面约 2025-04（使用 2023 年报），之后仅量价因子可用。\n"
-        "- **简化交易**：未模拟跌停卖不出、停牌卖不出、冲击成本、容量约束、融券卖空与费用细节；不能视为可实盘策略。\n"
+        "- **简化交易**：未模拟跌停卖不出、停牌卖不出、冲击成本、容量约束、整手 100 股、T+1 卖出、ST 过滤、融券卖空与费用细节；不能视为可实盘策略。\n"
         "- **预测模型**：2005–2026 长历史 6 因子滚动样本外 accuracy ≈ 54.2%、AUC ≈ 0.52（95%CI 覆盖 0.5）、Brier Skill ≈ -0.01，略差于“训练集多数类”基准；加入宽度后指标未改善。结论：没有稳定方向优势。\n"
         "- **因子符号与方向**：所有因子按“越高越有吸引力”整理；IC 为负说明该假设在样本内不成立，不应事后翻符号制造显著性。\n"
         "- **合规**：仅供学习研究，不构成投资建议；不荐股、不承诺收益、不接实盘。"
@@ -2171,11 +2370,19 @@ def main() -> None:
         f'因子 {len(FACTOR_COLUMNS)} 个 · 股票池 300 只 · 实验 {len(exps)} 条</div></div>',
         unsafe_allow_html=True,
     )
+    st.sidebar.checkbox(
+        "授权查看准样本外展示（记日志）", key="oos_display_consent", value=False,
+        help="仅影响预测/模拟盘/对抗审查/系统状态等展示页的 2025+ 窗口；每次授权读取写入 results/oos_access_log.jsonl。策略回测页另有自己的勾选框。",
+    )
     st.sidebar.markdown(
         f'<div class="side-meta" style="margin-top:14px">v{config.APP_VERSION} · 数据：巨潮资讯 / RQAlpha / 腾讯行情<br>'
         '仅供学习研究，不构成投资建议</div>',
         unsafe_allow_html=True,
     )
+    _gov_key = (rules.market_rules_version(), rules.policy_version(), registry.data_version()["combined"])
+    if st.session_state.get("_gov_cache_key") != _gov_key:
+        st.session_state["_gov_cache_key"] = _gov_key
+        st.cache_data.clear()
     RENDERERS[page]()
 
 

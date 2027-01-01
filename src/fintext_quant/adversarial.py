@@ -65,14 +65,30 @@ def skill_available() -> bool:
     return (SKILL_DIR / "scripts" / "consult.py").exists() and (SKILL_DIR / "scripts" / "sector_lens.py").exists()
 
 
+SENSITIVE_ENV_TOKENS = ("TOKEN", "KEY", "SECRET", "PASSWORD", "PASSWD", "AUTH", "CREDENTIAL", "SESSION")
+SENSITIVE_ENV_PREFIXES = ("ANTHROPIC_", "OPENAI_", "AWS_", "AZURE_", "GOOGLE_", "GCP_", "GITHUB_", "GH_", "HF_")
+
+
+def sanitized_skill_env(base: dict | None = None) -> dict:
+    """Environment for third-party skill subprocesses: drop credentials/tokens (least privilege)."""
+    src = dict(os.environ if base is None else base)
+    env: dict = {}
+    for k, v in src.items():
+        ku = k.upper()
+        if ku.startswith(SENSITIVE_ENV_PREFIXES) or any(tok in ku for tok in SENSITIVE_ENV_TOKENS):
+            continue
+        env[k] = v
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUTF8"] = "1"
+    return env
+
+
 def run_skill_script(script: str, args: list[str], timeout: int = 40) -> str:
     """Run a manager-skill script with UTF-8 output; return text or an error note."""
     path = SKILL_DIR / "scripts" / script
     if not path.exists():
         return ""
-    env = dict(os.environ)
-    env["PYTHONIOENCODING"] = "utf-8"
-    env["PYTHONUTF8"] = "1"
+    env = sanitized_skill_env()
     try:
         proc = subprocess.run(
             [sys.executable, str(path), *[str(a) for a in args]],
@@ -123,14 +139,21 @@ def _latest_factor_snapshot(panel: pd.DataFrame) -> tuple[pd.DataFrame, pd.Times
 
 def review_metrics(preset: str = "price_trend", top_n: int = 30,
                    start: str = "2019-01-31", end: str = "2026-09-30",
-                   panel: pd.DataFrame | None = None) -> dict:
-    """Quantitative evidence pack aligned with the four manager lenses."""
+                   panel: pd.DataFrame | None = None, *,
+                   authorize_oos: bool = False) -> dict:
+    """Quantitative evidence pack aligned with the four manager lenses.
+
+    Windows ending after 2024-12-31 require ``authorize_oos=True`` (logged by
+    the governance OOS gate in backtest.run_backtest).
+    """
     if panel is None:
         panel = load_factor_panel()
-    res = run_backtest(preset=preset, top_n=top_n, start=start, end=end, panel=panel)
+    res = run_backtest(
+        preset=preset, top_n=top_n, start=start, end=end, panel=panel,
+        authorize_oos=authorize_oos, purpose="adversarial_review", source="adversarial",
+    )
     m = res.metrics
     latest = res.latest_holdings.copy()
-    n = max(len(latest), 1)
     top5 = float(latest.head(5)["weight"].sum()) if len(latest) else np.nan
     top10 = float(latest.head(10)["weight"].sum()) if len(latest) else np.nan
     # Industry concentration (HHI) and largest industry weight.
@@ -216,10 +239,11 @@ def review_metrics(preset: str = "price_trend", top_n: int = 30,
     }
 
 
-def build_evidence_markdown(preset: str = "price_trend", end: str = "2026-09-30") -> str:
+def build_evidence_markdown(preset: str = "price_trend", end: str = "2026-09-30", *,
+                            authorize_oos: bool = False) -> str:
     """Markdown evidence pack shown on the 对抗审查 page (auto-computed)."""
     try:
-        ev = review_metrics(preset=preset, end=end)
+        ev = review_metrics(preset=preset, end=end, authorize_oos=authorize_oos)
     except Exception as exc:  # noqa: BLE001
         return f"证据包生成失败：{exc!r}"
     m = ev["metrics"]
@@ -245,7 +269,7 @@ def build_evidence_markdown(preset: str = "price_trend", end: str = "2026-09-30"
         f"- 组合：**{ev['preset_label']}**（`{preset}`），区间 {ev['start']} → {ev['end']}",
         f"- 审查样本：信号日 {ev['latest_signal']}，成交日 {ev['latest_exec']}，持仓 {ev['n_holdings_latest']} 只"
         "（回测区间末端持仓，不是今天实时持仓；最新可执行截面见预测页 2026-11-30 排序）",
-        f"- 年化收益 {ev['ann_return']:.1%}；年化波动 {ev['ann_vol']:.1%}；夏普(rf={config.RISK_FREE_RATE:.1%}) {ev['sharpe']:.2f}；"
+        f"- 年化收益 {ev['ann_return']:.1%}；年化波动 {ev['ann_vol']:.1%}；夏普(rf={m.get('risk_free_rate', config.RISK_FREE_RATE):.1%}) {ev['sharpe']:.2f}；"
         f"最大回撤 {ev['max_drawdown']:.1%}；相对沪深300全收益超额 {ev['excess_ann']:.1%}；IR {ev['information_ratio']:.2f}",
         f"- 基准：{m.get('benchmark_index', '')}；成本 {m.get('cost_bps', 0):.0f}bp 单边 + 卖出印花税 {m.get('stamp_bps', 0):.0f}bp",
         f"- 月度换手 {ev['avg_turnover_monthly']:.1%}（≈年化 {ev['annualized_turnover']:.1f} 倍）；隐含平均持有 {ev['implied_holding_months']:.1f} 个月",
@@ -260,7 +284,7 @@ def build_evidence_markdown(preset: str = "price_trend", end: str = "2026-09-30"
         f"平均持仓 {ev['avg_holdings']:.0f} 只；基本面画像（覆盖子集）：{fp_text} |",
         f"| 郑希（景气/周期） | 产业景气、ROE 低位修复、组合是否理解周期 | 行业 HHI {ev['industry_hhi']:.3f}，最大行业 {ev['top_industry']} 占比 {ev['top_industry_weight']:.1%}；"
         f"系统仅用横截面因子，无产业景气/盈利修正数据 |",
-        f"| 武阳（成长确定性） | 是否在科技/高端制造等成长主航道、是否理解技术路径 | 组合暴露由因子决定；最新持仓行业见上；系统缺少产业研究/竞争格局数据 |",
+        "| 武阳（成长确定性） | 是否在科技/高端制造等成长主航道、是否理解技术路径 | 组合暴露由因子决定；最新持仓行业见上；系统缺少产业研究/竞争格局数据 |",
         f"| 金梓才（景气轮动） | 行业景气比较、轮动、量价齐升弹性 | 每月调仓、换手 {ev['avg_turnover_monthly']:.1%}/月；系统无行业中观景气评分，只有价格/成交/财务因子 |",
         "",
         "## 审查样本持仓（期末，前 15）",

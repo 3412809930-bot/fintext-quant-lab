@@ -1,7 +1,6 @@
 """Unit tests for validation toolkit: HAC t, BH-FDR, bootstrap, clusters, FM."""
 import numpy as np
 import pandas as pd
-import pytest
 
 from fintext_quant import validation as V
 
@@ -77,3 +76,30 @@ def test_fama_macbeth_recovers_positive_slope():
     beta = V.fama_macbeth_coef(df, "f", ["c1"], min_n=30)
     assert len(beta) == 24
     assert beta.mean() > 0
+
+
+def test_deflated_sharpe_ratio_penalizes_more_trials():
+    rng = np.random.default_rng(11)
+    r = pd.Series(rng.normal(0.012, 0.04, 90))
+    trial_sr = list(rng.normal(0.15, 0.12, 10))
+    d_small = V.deflated_sharpe_ratio(r, n_trials=2, trial_sharpes=trial_sr[:2])
+    d_big = V.deflated_sharpe_ratio(r, n_trials=50, trial_sharpes=trial_sr)
+    assert d_small["status"] == "computed" and d_big["status"] == "computed"
+    assert 0.0 <= d_big["dsr_prob"] <= 1.0
+    assert d_big["sr0"] >= 0.0
+    assert d_big["dsr_prob"] < d_small["dsr_prob"]
+    assert V.deflated_sharpe_ratio(r, n_trials=1, trial_sharpes=[0.1])["status"].startswith("not_computed")
+
+
+def test_pbo_cscv_dominant_vs_bounded():
+    rng = np.random.default_rng(12)
+    mat = pd.DataFrame(rng.normal(0.0, 0.04, (72, 5)))
+    mat[0] = 0.02 + rng.normal(0.0, 0.004, 72)
+    res = V.probability_of_backtest_overfitting(mat, n_splits=8)
+    assert res["status"] == "computed"
+    assert res["n_combinations"] == 70
+    assert res["pbo"] == 0.0
+    rand = V.probability_of_backtest_overfitting(pd.DataFrame(rng.normal(0.0, 0.04, (72, 5))), n_splits=8)
+    assert rand["status"] == "computed" and 0.0 <= rand["pbo"] <= 1.0
+    bad = V.probability_of_backtest_overfitting(mat, n_splits=7)
+    assert bad["status"].startswith("not_computed")

@@ -23,6 +23,7 @@ All numbers remain subject to the current-constituent survivorship bias.
 """
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -34,15 +35,25 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import statsmodels.api as sm  # noqa: E402
 
-from fintext_quant import backtest, config, data_store  # noqa: E402
+from fintext_quant import config, rules  # noqa: E402
 from fintext_quant.backtest import composite_scores, load_factor_panel, run_backtest  # noqa: E402
 from fintext_quant.strategies import STRATEGY_PRESETS  # noqa: E402
 
-RF_M = (1.0 + config.RISK_FREE_RATE) ** (1.0 / 12.0) - 1.0
+RF_M = (1.0 + float(rules.load_market_rules()["statistics"]["risk_free_rate_annual"])) ** (1.0 / 12.0) - 1.0
+_RUN_AUTH = {"authorize_oos": False}
+
+
+def _run(preset: str, start: str, end: str, panel: pd.DataFrame | None = None, **kw):
+    """Backtest wrapper: passes the OOS authorization flag and logs trials."""
+    return run_backtest(
+        preset, start=start, end=end, panel=panel,
+        authorize_oos=_RUN_AUTH["authorize_oos"],
+        hypothesis_id="EXPLORATORY", purpose="attribution_audit", source="attribution_audit", **kw,
+    )
 
 
 def _metrics_row(preset: str, start: str, end: str, **kw) -> dict:
-    r = run_backtest(preset, start=start, end=end, **kw)
+    r = _run(preset, start, end, **kw)
     m = r.metrics
     return {
         "preset": preset, "label": STRATEGY_PRESETS[preset]["label"], "start": m["start"], "end": m["end"],
@@ -67,7 +78,7 @@ def _ls_returns(panel: pd.DataFrame, factor: str) -> pd.Series:
 
 
 def _style_regression(preset: str, panel: pd.DataFrame, start: str, end: str) -> dict:
-    res = run_backtest(preset, start=start, end=end, panel=panel)
+    res = _run(preset, start, end, panel=panel)
     p = res.periods.set_index("signal_date")
     y = p["net_return"] - RF_M
     X = pd.DataFrame(index=p.index)
@@ -99,7 +110,7 @@ def _style_regression(preset: str, panel: pd.DataFrame, start: str, end: str) ->
 def _matched_placebo(preset: str, panel: pd.DataFrame, start: str, end: str,
                      n_draws: int = 500, seed: int = 42) -> dict:
     """Compare actual gross annualised return with style-matched random 30-stock draws."""
-    res = run_backtest(preset, start=start, end=end, panel=panel)
+    res = _run(preset, start, end, panel=panel)
     periods = res.periods[["signal_date", "gross_return", "net_return"]].dropna().copy()
     panel = panel.copy()
     panel["date"] = pd.to_datetime(panel["date"])
@@ -145,7 +156,7 @@ def _matched_placebo(preset: str, panel: pd.DataFrame, start: str, end: str,
 
 def _missing_impact(preset: str, start: str, end: str, panel: pd.DataFrame) -> dict:
     """How many holdings/months were affected by missing factors under legacy renormalise?"""
-    r = run_backtest(preset, start=start, end=end, panel=panel, missing="renormalise")
+    r = _run(preset, start, end, panel=panel, missing="renormalise")
     pp = panel.rename(columns={"date": "signal_date"})
     h = r.holdings_history.merge(pp, on=["signal_date", "code"], how="left", suffixes=("", "_p"))
     factors = list(STRATEGY_PRESETS[preset]["weights"].keys())
@@ -159,6 +170,16 @@ def _missing_impact(preset: str, start: str, end: str, panel: pd.DataFrame) -> d
 
 
 def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--authorize-oos", action="store_true",
+                    help="authorize reading the 2025-2026 quasi-OOS window (logged to results/oos_access_log.jsonl)")
+    args = ap.parse_args()
+    if not args.authorize_oos:
+        raise SystemExit(
+            "This script evaluates 2025-2026 quasi-OOS windows (price_trend through 2026-09-30). "
+            "Pass --authorize-oos to confirm the OOS access (it will be logged)."
+        )
+    _RUN_AUTH["authorize_oos"] = True
     panel = load_factor_panel()
     panel["date"] = pd.to_datetime(panel["date"])
     out: dict = {}
@@ -232,7 +253,7 @@ def main() -> None:
     prev_date = pd.Timestamp("2026-09-30")
     d_latest = panel[panel["date"] == latest_date]
     sc = composite_scores(d_latest, STRATEGY_PRESETS["price_trend"]["weights"], missing="zero")
-    prev = run_backtest("price_trend", start="2018-12-31", end="2026-09-30", panel=panel, missing="zero")
+    prev = _run("price_trend", "2018-12-31", "2026-09-30", panel=panel, missing="zero")
     prev_codes = set(prev.latest_holdings["code"].astype(str))
     sc_df = d_latest.set_index("code")[["name", "industry"]].copy()
     sc_df["score"] = sc

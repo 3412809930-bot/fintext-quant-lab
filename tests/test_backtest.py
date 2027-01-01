@@ -2,12 +2,12 @@
 import numpy as np
 import pandas as pd
 
-from fintext_quant import backtest, factors
+from fintext_quant import backtest
 from fintext_quant.price_panel import load_price_matrices
 
 
 def test_benchmark_is_total_return_and_metrics_present():
-    res = backtest.run_backtest("multifactor", top_n=30, start="2019-01-31", end="2024-12-31")
+    res = backtest.run_backtest("multifactor", top_n=30, start="2019-01-31", end="2023-12-31")
     m = res.metrics
     assert "H00300" in m["benchmark_index"]
     for key in ["ann_ci_low", "ann_ci_high", "sharpe_ci_low", "sharpe_ci_high",
@@ -21,7 +21,7 @@ def test_benchmark_is_total_return_and_metrics_present():
 
 def test_cost_sensitivity_monotonic():
     cs = backtest.cost_sensitivity("multifactor", top_n=30, start="2019-01-31",
-                                   end="2024-12-31", costs=(0.0, 10.0, 20.0))
+                                   end="2023-12-31", costs=(0.0, 10.0, 20.0))
     assert cs["cost_bps"].tolist() == [0.0, 10.0, 20.0]
     assert cs["ann_return"].iloc[0] >= cs["ann_return"].iloc[-1]
     assert cs["total_cost_drag"].iloc[0] <= cs["total_cost_drag"].iloc[-1]

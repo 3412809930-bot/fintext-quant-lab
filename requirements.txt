@@ -30,5 +30,9 @@ requests
 # 建模 / 预测
 scikit-learn
 
-# 测试
+# 治理配置校验（v0.4：market_rules / research_policy / hypotheses JSON Schema）
+jsonschema
+
+# 测试 / 静态检查
 pytest
+ruff

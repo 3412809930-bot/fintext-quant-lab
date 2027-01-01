@@ -10,4 +10,4 @@ def test_python_version():
 def test_package_import():
     import fintext_quant
 
-    assert fintext_quant.__version__ == "0.3.0"
+    assert fintext_quant.__version__ == "0.4.0"

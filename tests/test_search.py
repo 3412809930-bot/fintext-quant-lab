@@ -1,5 +1,4 @@
 """Offline tests for smartbox parsing, typo normalization and quote parsing."""
-import numpy as np
 
 from fintext_quant import search
 

@@ -1,6 +1,6 @@
 # 架构 — FinText Quant Lab
 
-> 状态：v0.3 实际架构见文末；下文为 S0/S1 的原始设计蓝图（保留作对照）。
+> 状态：v0.4 治理层见文末（v0.3 架构在 §v0.3）；下文为 S0/S1 的原始设计蓝图（保留作对照，其中 OOS 2024–2026、RQAlpha 回测内核、configs/strategy_*.yaml 均已被 v0.3/v0.4 实际实现取代）。
 
 ## 总体数据流
 
@@ -107,3 +107,30 @@
 | 报告 | 8–15 页 + 复试材料 | 文档体系（统计/数据/对抗/持续学习），正式报告待写 | 部分完成 |
 | 基准 | 未指定 | 全收益 H00300 + 1.5% 假设 rf + bootstrap | 更严谨 |
 | 股票池 | 当前 CSI300 | 当前 CSI300（2026-12 快照） | 幸存者偏差仍在 |
+
+
+## v0.4 治理层（2027-01-01 加入）
+
+```
+config/market_rules.json + schema ─┐
+config/research_policy.json + schema ─┼─▶ rules.py（加载 + JSON Schema 校验；fail-closed）
+config/hypotheses.json + schema ───┘            │
+                                                 ▼
+                                  registry.py（代码/数据版本哈希、trial registry、OOS 门禁+访问日志、预算、人工上线门禁）
+                                                 │
+                    ┌────────────────────────────┴────────────────────────────┐
+                    ▼                                                         ▼
+   backtest.py：run_backtest 读取 rules 默认值                 audit.py：强制审计表校验 + 尾部风险 + 滚动稳定性
+   - 返回前 build + validate audit（缺字段 → AuditTableError）
+   - 每次调用（含失败/blocked）写 trial registry
+   - 审计字段：identity/data/alignment/costs_execution/sample_design/performance/tail_risk/governance
+   - DSR（validation.deflated_sharpe_ratio）+ 滚动稳定性；PBO 见 scripts/governance_audit.py
+                    │
+                    ▼
+   scripts/governance_audit.py（预注册 H-2027-01-OVERFIT，7 预设 → docs/governance_audit.md）
+   scripts/security_check.py（静态安全门禁：隐私/密钥/个人路径/核心模块无网络 import/.gitignore）
+   app.py：策略回测页展示强制审计表 + OOS 勾选授权；系统状态页 ⑤ 治理门禁；方法页 v0.4 章节
+   .claude/settings.json：对 data/watchlist.json、data/raw/**、.env 等设置 Read deny
+```
+
+依赖方向：`config → rules → registry → audit → backtest → scripts/app`；`validation` 独立（numpy/pandas/scipy）。本地运行产物（git 忽略）：`results/trial_registry.jsonl`、`results/oos_access_log.jsonl`、`results/human_approvals.jsonl`、`results/governance_audit.json`。详见 `docs/governance.md`。

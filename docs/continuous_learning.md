@@ -1,4 +1,4 @@
-# 持续学习与优化闭环（v0.3）
+# 持续学习与优化闭环（v0.4）
 
 > “不断学习、不断优化”不是让系统自动调参到回测好看——那叫数据窥探，会制造新的伪相关。
 > 本项目的持续学习是：**数据更新 → 固定口径重算 → 记录快照 → 挑战者样本外检验 → 人工审查后晋升/淘汰**。
@@ -6,7 +6,8 @@
 ## 1. 每月一键检查点
 
 ```bash
-.venv/Scripts/python.exe scripts/monthly_review.py
+.venv/Scripts/python.exe scripts/monthly_review.py            # 默认信号窗 2019–2023（持有至 2024-02，不读 2025+）
+.venv/Scripts/python.exe scripts/monthly_review.py --authorize-oos  # 人工授权：2019–2024 全样本 + 量价 2026-09（记日志）
 # 如需重建局部缓存（网络 + 约数秒）：
 .venv/Scripts/python.exe scripts/monthly_review.py --rebuild
 ```
@@ -15,12 +16,14 @@
 
 1. 读取 `status.data_status()`：数据缓存截止日、更新时间、行数、已知警告；
 2. 重算 2019–2024 因子审计（NW t、BH-FDR、FM 增量、聚类/有效因子数）；
-3. 重算 6 个策略预设的回测指标（全收益基准、成本 10bp、含 bootstrap CI）；
+3. 重算 7 个策略预设的回测指标（全收益基准、成本 10bp、含 bootstrap CI）；
 4. 重算市场方向模型（长历史 + 实时行情补足）的样本外指标与最新概率；
 5. 追加一行 JSON 到 `results/experiment_log.jsonl`（本地，不入 git）：时间戳、app 版本、git commit、数据截止、指标；
-6. 在终端打印与上一份快照的差异（如年化变化 Δ）。
+6. 在终端打印与上一份快照的差异（如年化变化 Δ）；
+7. v0.4：每个预设回测同时写入 `results/trial_registry.jsonl`（参数/数据版本/代码 commit/结果/失败原因）；默认不读取 2025 起准样本外，需 `--authorize-oos` 才会读并写入 `results/oos_access_log.jsonl`；
+8. v0.4：记录 `governance` 块（rules/policy 版本、registry 计数、上线门禁状态）。
 
-页面入口：**系统状态 → ④ 持续学习 · 实验日志** 显示最近 8 条。
+页面入口：**系统状态 → ④ 持续学习 · 实验日志**（最近 8 条月度快照）与 **⑤ 治理门禁 · 试验登记**（registry 计数 + 最近 10 条试验）。
 
 ## 2. 什么算“优化”，什么不算
 
@@ -56,8 +59,18 @@
 - [ ] P0：历史沪深300成分 + 退市收益（消除幸存者偏差）
 - [ ] P0：cninfo 更新 2024–2025 年报文本（真实披露日）
 - [ ] P1：事件研究 + 文本因子非线性/披露时点检验
-- [ ] P1：冻结 holdout 与预注册挑战者规则（含试验计数）
+- [x] P1（v0.4 部分完成）：预注册假设/搜索预算/试验登记/OOS 门禁/人工上线门禁（`config/hypotheses.json`, `config/research_policy.json`, `results/trial_registry.jsonl`）；真正干净 holdout 需等 2026-12-01 之后的数据
+- [x] P1（v0.4 部分完成）：多重检验 DSR + PBO 首个预注册审计（`docs/governance_audit.md`）
 - [ ] P1：跌停/停牌卖不出与冲击成本/容量模型
 - [ ] P2：宏观/估值/盈利修正数据（带发布时点）再检验市场方向模型
 
 > 每次完成一轮后，在 `progress.md` 记录：改了什么、数据截止、指标变化、是否采纳、仍存问题；再运行 `monthly_review.py` 留档。
+
+
+## 6. v0.4 治理升级（2027-01-01）
+
+- **硬门禁**：强制审计表（缺字段直接失败）、全部试验入库（含失败/被拦截）、OOS 隔离（2025+ 需授权+日志）、领域规则版本化（`config/market_rules.json`）、安全静态检查（`scripts/security_check.py`）、人工上线门禁（默认 `RESEARCH_ONLY_NOT_APPROVED_FOR_LIVE`）。详见 `docs/governance.md`。
+- **样本窗口诚实修订**：原草案 2024 样本外已被 v0.3 观察污染；v0.4 把 2024 标为 legacy，2025–2026 为准样本外（锁定），2026-12-01 后才是干净未来 holdout。修订记录见 `docs/preregistration.md §10`。
+- **预注册审计结果**：`H-2027-01-OVERFIT`（2019-01-31..2023-12-31，7 预设）→ PBO=0.314；DSR(N=7) 非流动性 0.9727（≥0.95）→ **挑战者复核标记**；量价去重 0.9499（边界未过）。结论：不自行宣布上线；`illiquidity` 若继续推进需先补 P0 历史成分/退市收益、P2 冲击成本/容量与人工复核。完整结果 `docs/governance_audit.md`。
+- **挑战者晋升仍需人类签署**：`results/human_approvals.jsonl` 仅由人写入；代码没有自动审批路径。
+- **成本口径待决**：印花税历史分段（2023-08-28 前 10bp 后 5bp）已配置但默认未启用；启用需升级成本模型版本并重算全部报告数字（人工决策）。

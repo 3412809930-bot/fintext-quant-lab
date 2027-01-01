@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 import pandas as pd  # noqa: E402
 
-from fintext_quant import analysis, backtest, prediction, status  # noqa: E402
+from fintext_quant import analysis, backtest, prediction, registry, rules, status  # noqa: E402
 from fintext_quant.strategies import STRATEGY_PRESETS  # noqa: E402
 
 
@@ -33,6 +33,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--rebuild", action="store_true", help="rebuild universe/prices/panel/factor caches first")
     ap.add_argument("--top-n", type=int, default=30)
+    ap.add_argument("--authorize-oos", action="store_true",
+                    help="authorize 2025-2026 quasi-OOS window for the price-trend presets (logged)")
     args = ap.parse_args()
 
     if args.rebuild:
@@ -53,21 +55,43 @@ def main() -> None:
 
     strategies = {}
     for preset, spec in STRATEGY_PRESETS.items():
-        end = "2026-09-30" if preset.startswith("price_trend") else "2024-12-31"
+        # Default (no authorization): signal window ends 2023-12-31 and realized holding
+        # ends 2024-02-01, inside the legacy observed window (no OOS read).  With
+        # --authorize-oos the human explicitly allows legacy 2019–2024 (holds into 2025-02)
+        # and price_trend through 2026-09; access is logged by the OOS gate.
+        if args.authorize_oos:
+            end = "2026-09-30" if preset.startswith("price_trend") else "2024-12-31"
+        else:
+            end = "2023-12-31"
         try:
-            r = backtest.run_backtest(preset=preset, top_n=args.top_n, start="2019-01-31", end=end)
+            r = backtest.run_backtest(
+                preset=preset, top_n=args.top_n, start="2019-01-31", end=end,
+                authorize_oos=bool(args.authorize_oos),
+                hypothesis_id="EXPLORATORY", purpose="monthly_review", source="monthly_review",
+            )
             m = r.metrics
             strategies[preset] = {
                 "label": spec["label"], "start": m["start"], "end": m["end"],
                 "ann_return": m["ann_return"], "sharpe": m["sharpe"],
                 "max_drawdown": m["max_drawdown"], "excess_ann": m["excess_ann"],
                 "n_periods": m["n_periods"],
+                "sample_stage": r.audit["sample_design"]["sample_stage"],
             }
         except Exception as exc:  # noqa: BLE001
             strategies[preset] = {"error": f"{type(exc).__name__}: {exc}"}
 
     mm = prediction.market_direction_model(use_live=True)
+    trial_stats = registry.trial_stats()
     record = {
+        "governance": {
+            "rules_version": rules.market_rules_version(),
+            "policy_version": rules.policy_version(),
+            "oos_authorized": bool(args.authorize_oos),
+            "trial_registry_total": trial_stats["total"],
+            "trial_registry_by_status": trial_stats["by_status"],
+            "launch_status": registry.launch_status(None)["launch_status"],
+            "note": "Monthly snapshot only; trials are appended to results/trial_registry.jsonl by run_backtest().",
+        },
         "data_cutoffs": {
             "prices_end": st["prices"].get("end"),
             "factor_panel_end": st["factor_panel"].get("end"),

@@ -1,6 +1,8 @@
 # 预注册（Pre-registration）— FinText Quant Lab
 
-> 状态：**DRAFT**；S1 冻结。冻结后任何偏离都要写进 `progress.md`（偏离原因、时间、影响）。
+> 状态：**DRAFT（2027-01-01 由 v0.4 治理政策修订；样本窗口以 `config/research_policy.json` 为准）**。
+> 修订原因：v0.3 已实际查看 2019–2024（量价到 2026-09），原文「2024 样本外」已污染；详见 §10 与 `docs/governance.md`。
+> 冻结后任何偏离都要写进 `progress.md` 与 `config/hypotheses.json::change_log`（偏离原因、时间、影响）。
 
 ## 1. 研究问题
 
@@ -58,3 +60,19 @@
 - 冻结日期：S1 结束（2027-01 上旬，计划）。
 - 冻结人：项目负责人 + 评审意见（老师/学长/自审）。
 - 冻结后修改记录：见 `progress.md`。
+
+## 10. v0.4 修订记录（2027-01-01，治理硬门禁）
+
+> 本节是预注册的**变更日志**，保留原文（§1–§9）不被改写，便于审计。
+
+- **偏离/修订 1｜样本外定义**：原文 §3 写「样本内 2019–2023；样本外 2024–2026」。实际 v0.3 的回测页、归因审计（`docs/attribution_audit.md`）、红队证据包与截图已经使用 2019–2024（量价到 2026-09），因此 2024 及之后的 2025–2026 都已被观察，不再是干净样本外。
+  - 修订后（`config/research_policy.json::sample_windows`）：
+    - 2019-01-31..2023-12-31：`in_sample_preregistered_draft`（仍可用于预注册审计，但受历史污染影响）
+    - 2024-01-01..2024-12-31：`legacy_observed_2024_contaminated`（不是干净 OOS）
+    - 2025-01-01..2026-11-30：准样本外，默认锁定；门禁按**实现持有窗口**（首个 exec_date 至最后 next_exec_date）判定，请求或实现截止日 > 2024-12-31 必须显式授权并记录到 `results/oos_access_log.jsonl`（因此 2019–2024 信号窗因持有至 2025-02 也需授权）
+    - ≥ 2026-12-01：唯一干净未来 holdout（目前无数据）
+  - 影响：历史 v0.3 数字保持原样并标注 legacy；v0.4 起新审计以预注册假设与样本窗运行。
+- **偏离/修订 2｜假设与试验登记**：新增 `config/hypotheses.json`（预注册假设 + `change_log`）与 `results/trial_registry.jsonl`（每次试验含参数、数据版本、代码 commit、结果、失败原因）。首个预注册假设 `H-2027-01-OVERFIT` 在运行 `scripts/governance_audit.py` 前登记，结果见 `docs/governance_audit.md`（信号窗 2019–2023，实现持有至 2024-02-01，按实现窗口落入 2024 legacy 已观察区，未越过锁定边界）。
+- **偏离/修订 3｜成本口径**：原文 §6 写「费用 0/10/20bp 单边 + 卖出印花税 0.05%」。v0.4 的 `config/market_rules.json` 记录历史分段（2023-08-28 前 10bp、之后 5bp，来源：财政部/税务总局公告 2023 年第 39 号），但为保持与 v0.3 历史数字可比，默认仍为平铺 5bp（`stamp_duty_schedule_applied=false`），并在每份审计表列为局限；启用分段需先重算全部基线。
+- **偏离/修订 4｜冻结状态**：原文 §9 计划 2027-01 上旬冻结；实际尚未完成人类冻结签署（S1 仍为 DRAFT），本修订不构成人工批准；上线/风控/核心计算逻辑仍需人工复核。
+- **人工确认入口**：`results/human_approvals.jsonl`（字段：reviewer, reviewed_at, scope, decision, evidence_refs, notes；`decision="approved_live"` 仅由人写入）。默认状态：`RESEARCH_ONLY_NOT_APPROVED_FOR_LIVE`。

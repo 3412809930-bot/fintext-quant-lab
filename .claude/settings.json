@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./data/watchlist.json)",
+      "Read(./data/raw/**)",
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./**/*.key)",
+      "Read(./**/*.pem)",
+      "Read(./.streamlit/secrets.toml)",
+      "Read(./results/**)"
+    ]
+  }
+}

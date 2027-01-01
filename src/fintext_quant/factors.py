@@ -213,7 +213,7 @@ def build_factor_panel(
     """
     pm = load_price_matrices()
     calendar = pm.calendar
-    tr, ret, amount, volume = pm.tr, pm.ret, pm.amount, pm.volume
+    tr, ret, amount = pm.tr, pm.ret, pm.amount
     close, high, low = pm.close, pm.high, pm.low
 
     with np.errstate(all="ignore"):

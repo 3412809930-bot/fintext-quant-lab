@@ -1,4 +1,5 @@
 """Project-wide paths and constants."""
+import os
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -22,13 +23,24 @@ ANALYSIS_CACHE = CACHE_DIR / "factor_analysis.pkl"
 WATCHLIST_PATH = DATA_DIR / "watchlist.json"
 REGISTRY_PATH = PROJECT_ROOT / "results" / "experiment_log.jsonl"
 
+# v0.4 governance files (local, ignored by git)
+MARKET_RULES_PATH = CONFIG_DIR / "market_rules.json"
+MARKET_RULES_SCHEMA_PATH = CONFIG_DIR / "market_rules.schema.json"
+RESEARCH_POLICY_PATH = CONFIG_DIR / "research_policy.json"
+RESEARCH_POLICY_SCHEMA_PATH = CONFIG_DIR / "research_policy.schema.json"
+HYPOTHESES_PATH = CONFIG_DIR / "hypotheses.json"
+HYPOTHESES_SCHEMA_PATH = CONFIG_DIR / "hypotheses.schema.json"
+TRIAL_REGISTRY_PATH = PROJECT_ROOT / "results" / "trial_registry.jsonl"
+OOS_ACCESS_LOG_PATH = PROJECT_ROOT / "results" / "oos_access_log.jsonl"
+HUMAN_APPROVALS_PATH = PROJECT_ROOT / "results" / "human_approvals.jsonl"
+
 PAPER_DB = PAPER_DIR / "paper_trading.sqlite"
 
 INDEX_SYMBOL = "000300.XSHG"
 INDEX_TR_SYMBOL = "H00300.INDX"
 UNIVERSE_NAME = "沪深300"
 UNIVERSE_SYMBOL = "000300"
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.4.0"
 
 PRICE_START = "2017-01-01"
 PRICE_END = "2026-11-30"
@@ -36,10 +48,9 @@ PRICE_START_FULL = "2005-01-01"
 FACTOR_START = "2019-01-31"
 FACTOR_END = "2024-12-31"
 
-# Assumption (not observed): approximate China risk-free rate used only for Sharpe.
+# Legacy v0.3 display constants. Runtime defaults come from config/market_rules.json;
+# these are kept only for backward-compatible imports/display strings.
 RISK_FREE_RATE = 0.015
-
-import os
 
 # Research panel (AI/ESG/fundamentals) is NOT redistributed with this repo.
 # Put your own copy at data/raw/ or point FINTEXT_PANEL_SOURCE to it.
@@ -50,7 +61,7 @@ PANEL_SOURCE = Path(
     )
 )
 
-# Demo-only assumptions
+# Legacy display constants (must match config/market_rules.json demo/statistics sections).
 DEFAULT_CAPITAL = 1_000_000.0
 TRADING_DAYS = 252
 

@@ -1,0 +1,130 @@
+{
+  "schema_version": "1.0.0",
+  "rules_version": "cn-a-share-research-1.0.1",
+  "effective_from": "2027-01-01",
+  "description": "Research backtest assumptions for the A-share monthly factor simulator. These are MODEL assumptions, not exchange guarantees. Versioned: any change requires a new rules_version and re-baselining of reported numbers.",
+  "market": {
+    "name": "A-share (SSE / SZSE / BSE)",
+    "timezone": "Asia/Shanghai",
+    "trading_sessions": [
+      {
+        "open": "09:30",
+        "close": "11:30"
+      },
+      {
+        "open": "13:00",
+        "close": "15:00"
+      }
+    ],
+    "calendar_source": "RQAlpha bundle rqbundle_202612 trading dates (index series calendar)",
+    "settlement": "T+1: shares bought today are sellable from the next trading day",
+    "price_limit_rules": {
+      "main_board_pct": 10.0,
+      "chinext_star_pct": 20.0,
+      "bse_pct": 30.0,
+      "st_pct": 5.0,
+      "first_days_exception": "IPO first days / relisting may have different limits; the bundle-provided limit_up / limit_down columns are authoritative",
+      "implementation": "Engine reads bundle-provided limit_up / limit_down; it does NOT infer board or ST limits.",
+      "limit_up_tolerance_abs": 0.005,
+      "source": "Shanghai/Shenzhen/Beijing exchange trading rules (general reference); bundle data field level"
+    },
+    "lot_size_shares": 100,
+    "lot_size_modeled": false,
+    "t_plus_one_sell_constraint_modeled": false,
+    "st_filter_modeled": false,
+    "source_note": "Price-limit percentages are documented for reference only; the engine consumes bundle limit prices. Lot size, T+1 sell constraints and ST filtering are NOT simulated and are disclosed limitations.",
+    "tick_size_rules": {
+      "stock_cny": 0.01,
+      "fund_etf_cny": 0.001,
+      "modeled": false,
+      "source": "SSE/SZSE/Beijing exchange price-tick conventions (reference); not modeled because execution is at monthly close with continuous-price TR data"
+    }
+  },
+  "execution": {
+    "rebalance_frequency": "monthly",
+    "signal_time": "month-end close (last available trading day in the factor panel)",
+    "execution_time": "next trading day close",
+    "holding_end": "next month-end's next trading day close",
+    "weighting": "equal",
+    "default_top_n": 30,
+    "allowed_top_n": [
+      10,
+      20,
+      30,
+      50
+    ],
+    "missing_factor_policy": "zero",
+    "missing_factor_policies": [
+      "zero",
+      "strict",
+      "renormalise"
+    ],
+    "liquidity_floor": {
+      "adv_window_days": 20,
+      "min_periods": 10,
+      "default_min_amount_cny": 0.0
+    },
+    "tradability": {
+      "exclude_suspended_buy": true,
+      "exclude_limit_up_buy": true,
+      "exclude_limit_down_sell": false,
+      "exclude_suspended_sell": false,
+      "note": "Buys must have volume > 0 and close < limit_up at the execution date. Sells are always assumed executable at close; limit-down / suspension sell constraints are NOT modeled."
+    }
+  },
+  "costs": {
+    "model_version": "cost_v1_flat",
+    "one_way_cost_bps": 10.0,
+    "one_way_cost_includes": "commission + slippage combined; not separated in the engine",
+    "commission_bps": null,
+    "slippage_bps": null,
+    "stamp_duty_bps_sell": 5.0,
+    "stamp_duty_timing": "applied to the turnover fraction on the sell side: turnover * (2 * one_way_cost_bps + stamp_duty_bps_sell) / 1e4",
+    "stamp_duty_schedule": [
+      {
+        "effective_from": "2008-09-19",
+        "effective_to": "2023-08-27",
+        "bps_sell": 10.0,
+        "source": "pre-halving statutory rate (seller-side 0.1%)"
+      },
+      {
+        "effective_from": "2023-08-28",
+        "effective_to": null,
+        "bps_sell": 5.0,
+        "source": "财政部 税务总局公告2023年第39号《关于减半征收证券交易印花税的公告》 https://www.gov.cn/zhengce/zhengceku/202308/content_6900443.htm"
+      }
+    ],
+    "stamp_duty_schedule_applied": false,
+    "stamp_duty_schedule_note": "v0.3-compatible default uses a flat 5bp sell-side stamp duty across all dates. This UNDERSTATES historical cost before 2023-08-28 (statutory rate was 10bp until 2023-08-27). Applying the schedule requires re-baselining reported results and is left as an explicit research-policy decision.",
+    "cost_sensitivity_bps": [
+      0.0,
+      10.0,
+      20.0,
+      40.0
+    ],
+    "market_impact_modeled": false,
+    "source_note": "One-way 10bp commission+slippage is an assumed combined cost, not observed execution data."
+  },
+  "statistics": {
+    "trading_days_per_year": 252,
+    "risk_free_rate_annual": 0.015,
+    "risk_free_rate_note": "assumption, not observed; used only for Sharpe and excess-return conventions",
+    "bootstrap_block_months": 6,
+    "bootstrap_draws": 1500,
+    "bootstrap_seed": 42,
+    "fdr_method": "Benjamini-Hochberg",
+    "newey_west_lag_rule": "floor(4*(n/100)^(2/9))",
+    "newey_west_lag_override": null,
+    "newey_west_lag_note": "Rule-of-thumb HAC lag from validation.nw_lags; effective lag is 3 for n=60..100 monthly observations (docs previously said 4). Set override only with a rules_version bump and re-baselining."
+  },
+  "demo": {
+    "default_capital_cny": 1000000.0
+  },
+  "review": {
+    "status": "PENDING_HUMAN_REVIEW",
+    "reviewed_by": null,
+    "reviewed_at": null,
+    "scope": "core_computation_logic_and_risk_parameters",
+    "note": "G6: core computation logic and risk parameters must be human-reviewed before any launch use; code never self-approves."
+  }
+}

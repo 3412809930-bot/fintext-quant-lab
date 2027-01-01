@@ -7,4 +7,4 @@ adversarial review helpers, status/experiment log, desktop launcher (pywebview),
 and a 12-page Streamlit terminal.
 """
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"

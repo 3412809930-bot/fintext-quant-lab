@@ -9,28 +9,28 @@ quantitative evidence that the reviewers inspect.
 """
 from __future__ import annotations
 
+import argparse
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-import pandas as pd  # noqa: E402
 
 from fintext_quant import adversarial, analysis, backtest, prediction  # noqa: E402
 
 
-def build() -> str:
+def build(authorize_oos: bool = False) -> str:
     panel = backtest.load_factor_panel()
     start, end = "2019-01-31", "2024-12-31"
     corr = analysis.factor_correlation(panel, start, end)
     audit = analysis.factor_audit(panel, start, end, corr)
     space = analysis.factor_space_summary(corr)
     md: list[str] = ["# 对抗审查证据包（合并版）", ""]
-    body = adversarial.build_evidence_markdown("price_trend", "2026-09-30")
+    body = adversarial.build_evidence_markdown("price_trend", "2026-09-30", authorize_oos=authorize_oos)
     md.append("\n".join(body.splitlines()[1:]).lstrip())
     md.append("\n---\n\n## 多因子增强（2019-01-31 → 2024-12-31）自动指标\n")
-    ev = adversarial.review_metrics("multifactor", start=start, end=end)
+    ev = adversarial.review_metrics("multifactor", start=start, end=end, authorize_oos=authorize_oos)
     md.append(
         f"- 年化 {ev['ann_return']:.1%}；波动 {ev['ann_vol']:.1%}；夏普(rf=1.5%) {ev['sharpe']:.2f}；"
         f"最大回撤 {ev['max_drawdown']:.1%}；超额 {ev['excess_ann']:.1%}；IR {ev['information_ratio']:.2f}"
@@ -91,6 +91,15 @@ def build() -> str:
 
 
 if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--authorize-oos", action="store_true",
+                    help="authorize reading the 2025-2026 quasi-OOS window (logged to results/oos_access_log.jsonl)")
+    args = ap.parse_args()
+    if not args.authorize_oos:
+        raise SystemExit(
+            "This script evaluates the 2025-2026 quasi-OOS window (price_trend through 2026-09-30). "
+            "Pass --authorize-oos to confirm the OOS access (it will be logged)."
+        )
     out = ROOT / "docs" / "adversarial_evidence.md"
-    out.write_text(build(), encoding="utf-8")
+    out.write_text(build(authorize_oos=True), encoding="utf-8")
     print(f"wrote {out} ({out.stat().st_size} bytes)")

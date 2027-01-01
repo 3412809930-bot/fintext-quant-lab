@@ -62,3 +62,21 @@
 - 预测模型长历史 2005–2026：6 因子样本外 225 月，准确率 54.2%（多数类 55.6%）、AUC 0.515（CI 0.44–0.59）、Brier Skill −0.011；7 因子（+广度）94 月，准确率 46.8%、AUC 0.424、Brier Skill −0.115；无稳定方向优势。
 - 桌面壳：Tsinghua 镜像对 pywebview 6.2.1 返回 403，USTC 镜像安装成功（pywebview 6.2.1 + pythonnet 3.2.1）；`desktop.py` 健康检查 + EdgeChromium 窗口启动成功。
 - 合规：who-is-the-best-manager 为 PolyForm Noncommercial，仅研究学习；季度前十大非逐笔。
+
+
+## v0.4 Findings（2027-01-01，治理硬门禁）
+
+- 规则→实现映射与回滚见 `docs/governance.md`；强制审计表 + trial registry + OOS 门禁 + 规则版本化使每次回测可追溯到数据 SHA-256、git commit、规则/政策版本与失败原因。
+- v0.3 已实际查看 2019–2024（量价到 2026-09）：原草案“2024 样本外”已被污染；诚实修订为 2024=legacy、2025–2026=准样本外（锁定+授权日志）、2026-12-01+ 才是干净未来 holdout（`docs/preregistration.md §10`）。
+- 预注册审计（2019–2023，7 预设，成本 10bp+5bp）：PBO=0.314；DSR(N=7) illiquidity=0.9727（≥0.95）、price_trend_dedup=0.9499、price_trend=0.9364、multifactor=0.8741、all_factors=0.8316、quality_value=0.7789、text_alpha=0.7452 → H-2027-01-OVERFIT 被拒绝，illiquidity 标“挑战者复核”，不宣布上线。前后半段分化明显（illiquidity 54.5%→15.1%；multifactor 39.8%→-3.5%）。
+- 印花税历史：2023-08-28 起由 0.1% 减半为 0.05%（财政部/税务总局公告 2023 年第 39 号，gov.cn）；配置记录分段但默认仍平铺 5bp（v0.3 可比），是已知局限，启用需重算基线。
+- 旧口径默认回测结果与 v0.3 完全一致（multifactor 2019–2024 年化 19.4552%、夏普 0.8822、最大回撤 -30.1818%），证明治理层未改变原算法。
+- 既有 pyflakes 16 项已清理；ruff 配置为 E4/E7/E9/F；pytest 39 passed；security_check 通过。
+
+## v0.4 二次审计修复（2027-01-01）
+
+- OOS 门禁必须看实现持有窗口：2019–2024 信号持有至 2025-02-05；2019–2023 信号持有至 2024-02-01（仍在 2024 legacy 区）；要完全落在 2023 年内，信号需截至 2023-10-31。默认回测终值改为 2023-12-31，策略页默认安全窗。
+- 配置内容哈希（sha256 规范 JSON）+ mtime/size 缓存：审计与 trial 均可追溯到确切的 rules/policy 内容；版本号 rules 1.0.1 / policy 1.0.1。
+- DSR 去重池（含 weights 签名）在重跑后每行 n_trials_total=7，与预注册 N=7 一致；旧日志不再混入；每日 round 上限 60 生效。
+- 去除选择阶段未来价格引用与 benchmark bfill 后，旧口径数字逐项一致（无隐性数值变化）。
+- 仍未解决：印花税分段未启用、分析/预测阈值未全配置化、因子/预测面板读取未统一走 OOS 数据访问层、approval 函数无法在本地禁止代码调用——均写入 docs/governance.md §11。

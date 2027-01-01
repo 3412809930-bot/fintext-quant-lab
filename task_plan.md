@@ -29,7 +29,24 @@
 - [x] **全面验收**：独立审查（统计/代码/界面/数据泄漏）+ pytest + AppTest 全页面 + 关键数字复算 + 截图；验收后 commit / push
 - [ ] **教学**：下一轮开始 L0 W2 + 系统代码逐页讲解
 
-## 下一轮（v0.4，用户已确认 RQAlpha）
+## v0.4 治理硬门禁（2027-01-01，completed；未 commit）
+
+用户提供《量化系统开发规则》+ 配套硬门禁，要求按 1–7 流程优化：
+
+- [x] 版本化配置 + JSON Schema：`config/market_rules.json`（cn-a-share-research-1.0.0）、`research_policy.json`（research-policy-1.0.0）、`hypotheses.json`（hypotheses-1.0.0）
+- [x] 强制审计表（G1）：`audit.py` 43+ 必填路径，缺字段/空值/非有限数值直接 `AuditTableError`；尾部风险、滚动稳定性
+- [x] 全部试验落库（G2）：`registry.py` trial registry（参数/数据版本哈希/git commit/结果/失败原因/来源），失败与 blocked 也记录；搜索预算
+- [x] OOS 隔离（G3）：2024 标记 legacy 污染；2025+ 准样本外默认锁定；授权（显式参数或环境变量）+ 访问日志；脚本/界面人工授权开关
+- [x] 多重检验：DSR（Bailey & López de Prado 2014）+ PBO（CSCV，S=8）；预注册假设 `H-2027-01-OVERFIT` 审计 → `docs/governance_audit.md`（PBO=0.314；illiquidity DSR=0.9727 触发挑战者复核；不宣布上线）
+- [x] 安全隔离（G5）：`scripts/security_check.py` + `.claude/settings.json` Read deny（watchlist/raw/.env 等）+ 核心模块 AST 无网络 import 检查
+- [x] 人工上线门禁（G6）：`launch_status()` 默认 `RESEARCH_ONLY_NOT_APPROVED_FOR_LIVE`；人工 approval 文件 schema
+- [x] UI 集成：回测页强制审计表 + OOS 勾选框 + 规则驱动参数/DSR/试验池；系统状态 ⑤ 治理门禁/试验登记；方法页 v0.4 章节；版本 0.4.0
+- [x] 测试：pytest 39 passed；ruff check 通过；security_check 通过；AppTest 策略回测/系统状态/方法与数据 0 异常
+- [x] 文档：`docs/governance.md`、`docs/governance_audit.md`；更新 README / usage_guide / preregistration §10 / continuous_learning / statistical_audit / architecture / progress / findings
+- [ ] 人工决策待办：印花税历史分段是否启用（需重算基线）；S1 预注册人工冻结；上线/风控/核心逻辑人工复核
+- [ ] 原 v0.4 计划（RQAlpha 适配器交叉校验、P0 历史时点成分+退市收益、P1 cninfo 2024–2025 年报、P2 冲击成本/容量、研究报告、L0 W2/W3）仍待下一轮
+
+## 下一轮（v0.5 候选，用户已确认 RQAlpha）
 
 - [ ] **RQAlpha 撮合/交叉验证**：新增 RQAlpha 月频 TopN 策略适配器（读取同一份因子信号/预设），与自研向量化引擎区间/费用/持仓/回撤对比；差异归因写入 `docs/rqalpha_crosscheck.md`；保留自研引擎做归因/敏感性。详见 `docs/rqalpha_decision.md`
 - [ ] **P0 历史时点沪深300成分 + 退市收益**（消除幸存者偏差；红队评审首要项）
@@ -39,7 +56,7 @@
 
 ## Current Phase
 
-v0.3 优化进行中（用户已确认方案）；验收后进入 L0 W2 教学。
+v0.4 治理硬门禁已完成（2027-01-01，未 commit）；下一轮 RQAlpha 交叉校验/P0 数据/L0 W2 教学。
 
 ## Constraints
 

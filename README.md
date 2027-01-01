@@ -6,9 +6,9 @@
 [![Python 3.11](https://img.shields.io/badge/Python-3.11-3776AB.svg)](https://www.python.org/)
 [![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B.svg)](https://streamlit.io/)
 
-**状态**：v0.3.0（2026-12-26）· 本地桌面应用（pywebview 窗口壳，复用 Streamlit 12 页终端）· 已开源（MIT；第三方数据/技能见 [NOTICE.md](NOTICE.md)）
+**状态**：v0.4.0（2027-01-01）· 本地桌面应用（pywebview 窗口壳，复用 Streamlit 12 页终端）· 开源（MIT；第三方数据/技能见 [NOTICE.md](NOTICE.md)）· v0.4 新增治理/审计硬门禁（强制审计表、trial registry、OOS 门禁、DSR/PBO、安全静态检查、人工上线门禁）
 
-> **性质**：学习/教学/研究型量化终端（考研复试作品 + 作品集），**不是实盘交易系统，不构成投资建议，不荐股，不承诺收益**。审计后核心候选因子 0 个；风格回归 α 不显著；回测年化/超额仅为**样本内上限估计**。
+> **性质**：学习/教学/研究型量化终端（考研复试作品 + 作品集），**不是实盘交易系统，不构成投资建议，不荐股，不承诺收益**。审计后核心候选因子 0 个；风格回归 α 不显著；回测年化/超额仅为**样本内上限估计**。v0.4 预注册多重检验（2019–2023 样本内 7 预设）：PBO=0.314；仅非流动性预设 DSR=0.973 触发“挑战者复核”标记（**不代表可上线**）；上线状态保持 `RESEARCH_ONLY_NOT_APPROVED_FOR_LIVE`。
 
 ![FinText Quant Lab 总览](docs/screenshots/01_overview.jpeg)
 
@@ -33,12 +33,12 @@
 | 行情中心 | 沪深300 个股日线、K 线 + MA20/MA60 + 成交量、20 日涨跌榜；LIVE 实时行情条 |
 | 实时行情 | 300 只成分股实时快照 · 每 5 秒刷新 · 腾讯公开行情 · 涨跌分布 |
 | **因子实验室** | 31 因子（量价 12 / 基本面 9 / 治理 2 / ESG 4 / 文本 4）；IC、五分组、相关性、IPA 矩阵；**NW t + BH-FDR + 增量 FM + 聚类/有效因子数 + 因子噪声审计** |
-| 策略回测 | 7 个预设（含**量价多因子（去重）**、全因子等权）；**全收益基准 H00300**；含成本；净值/回撤/热力图/分年度；**成本敏感性、流动性下限、bootstrap 置信区间、缺失因子三口径（默认中性 0）** |
+| 策略回测 | 7 个预设（含**量价多因子（去重）**、全因子等权）；**全收益基准 H00300**；含成本；净值/回撤/热力图/分年度；**成本敏感性、流动性下限、bootstrap 置信区间、缺失因子三口径（默认中性 0）**；v0.4 **强制审计表**（缺字段直接失败）+ 试验登记 + DSR + OOS 勾选授权（2025+ 默认锁定） |
 | **预测信号** | 2005–2026 长历史 6 因子 Logistic 滚动样本外；概率/校准/Brier/对数损失/多数类与规则基准；系数/赔率比/本次 log-odds 贡献；7 因子（宽度）对照；量价排序 Top20/最低 10 |
 | **对抗审查** | 郑希/张坤/武阳/金梓才四位经理独立红队 + 裁判；自动证据包（换手/持有期/集中度/行业 HHI/业绩）；最新组合与方法论审查报告 |
 | 文本因子 | AI / 数字化披露趋势、行业 Top、Top15 公司、五分组表现、词表 |
 | 模拟交易 | 量价多因子策略模拟盘：净值、回撤、持仓、行业分布、最近调仓（历史仿真，非实盘） |
-| **系统状态** | 4D“现在的状况”：① 市场 as-of 状态（最新交易日/特征/概率）② 系统数据/版本状态与警告 ③ 模拟组合状态 ④ 实验日志 |
+| **系统状态** | 4D“现在的状况”：① 市场 as-of 状态（最新交易日/特征/概率）② 系统数据/版本状态与警告 ③ 模拟组合状态 ④ 实验日志；v0.4 新增 ⑤ 治理门禁/试验登记（规则版本、registry 计数、最近试验、上线状态） |
 | 方法与数据 | 数据来源、as-of 口径、统计整改、回测假设、局限、为什么 AI 难预测股票、KANO/IPA、Skills/MCP |
 
 ## 安装（从 GitHub 克隆）
@@ -81,15 +81,21 @@ cd fintext-quant-lab
 # 1) 启动本地终端
 .venv/Scripts/python.exe -m streamlit run app.py --server.port 8501
 
-# 2) 测试（23 项，离线可跑）
+# 2) 测试（39 项，离线可跑）与静态检查
 .venv/Scripts/python.exe -m pytest
+.venv/Scripts/python.exe -m ruff check src scripts tests app.py desktop.py
+.venv/Scripts/python.exe scripts/security_check.py
 
-# 3) 月度实验快照（持续学习闭环）
+# 3) 预注册多重检验审计（2019–2023 样本内；写入 trial registry）
+.venv/Scripts/python.exe scripts/governance_audit.py
+
+# 4) 月度实验快照（默认不读 2025+；准样本外需显式 --authorize-oos 并记日志）
 .venv/Scripts/python.exe scripts/monthly_review.py
-.venv/Scripts/python.exe scripts/adversarial_evidence.py
+.venv/Scripts/python.exe scripts/monthly_review.py --authorize-oos
 
-# 4) 归因 / 消融 / 安慰剂审计（红队 P0 修补）
-.venv/Scripts/python.exe scripts/attribution_audit.py
+# 5) 归因 / 消融 / 安慰剂审计与红队证据包（含 2025–2026 准样本外，需显式授权）
+.venv/Scripts/python.exe scripts/attribution_audit.py --authorize-oos
+.venv/Scripts/python.exe scripts/adversarial_evidence.py --authorize-oos
 ```
 
 > 首次进入因子实验室/预测信号需计算（约 5–10 秒），之后由 Streamlit 缓存。
@@ -106,9 +112,12 @@ src/fintext_quant/
 ├── data_store.py            CSI300 股票池 + RQAlpha 日线 + 全收益指数缓存 + 文本面板
 ├── price_panel.py           日线价格矩阵、含分红总收益指数
 ├── factors.py               31 因子库 + 月度因子面板（fwd_ret 与成交日对齐）
-├── validation.py            Newey-West、BH-FDR、block bootstrap、因子聚类、Fama-MacBeth
+├── validation.py            Newey-West、BH-FDR、block bootstrap、因子聚类、Fama-MacBeth、DSR、PBO(CSCV)
 ├── analysis.py              IC / 五分组 / 相关性 / 噪声审计 / 有效因子数
-├── backtest.py              月度调仓回测（全收益基准、成本、流动性下限、缺失因子三口径、bootstrap CI）
+├── rules.py                 治理配置加载 + JSON Schema 校验（market_rules/research_policy/hypotheses）
+├── registry.py              代码/数据版本哈希、trial registry、OOS 门禁+访问日志、搜索预算、人工上线门禁
+├── audit.py                 强制审计表校验、尾部风险与滚动稳定性、audit_to_frame
+├── backtest.py              月度调仓回测（全收益基准、成本、流动性下限、缺失因子三口径、bootstrap CI、强制审计、DSR、trial 记录）
 ├── strategies.py            策略预设（含量价多因子去重版）
 ├── realtime.py              腾讯实时行情 / 指数 K 线补足
 ├── search.py                智能搜索（股票/基金/ETF/指数）、基金净值、自选
@@ -117,16 +126,22 @@ src/fintext_quant/
 └── status.py                数据状态/新鲜度 + 实验日志
 config/
 ├── universe_csi300.csv      沪深300 当前成分（快照 2026-12-24）
+├── market_rules.json(+schema)      v1.0.0 市场规则/成本/执行/统计默认值
+├── research_policy.json(+schema)   v1.0.0 样本窗口/OOS 门禁/搜索预算/多重检验/上线门禁
+├── hypotheses.json(+schema)        预注册假设与 change_log
 └── dictionaries/            AI / DT 词典与出处
 scripts/build_cache.py       重建数据缓存
 scripts/monthly_review.py    月度审查快照（追加 results/experiment_log.jsonl）
 scripts/attribution_audit.py 风格归因 / 消融 / 匹配随机安慰剂 / 缺失因子敏感性
-scripts/adversarial_evidence.py  重新生成红队自动证据包
-tests/                       pytest：validation/search/prediction/backtest/smoke（23 项）
+scripts/adversarial_evidence.py  重新生成红队自动证据包（需 --authorize-oos）
+scripts/governance_audit.py  预注册多重检验审计包（DSR/PBO/前后半段 → docs/governance_audit.md）
+scripts/security_check.py    安全/合规静态门禁（密钥/个人路径/核心模块网络 import/.gitignore）
+tests/                       pytest：validation/search/prediction/backtest/governance/smoke（39 项）
 docs/                        usage_guide / statistical_audit / attribution_audit / factor_audit /
                              data_sufficiency / continuous_learning / adversarial_review(_full) /
                              skills_integration / data_dictionary / architecture / opensource_release /
-                             douyin_content_plan / rqalpha_decision / release_audit_v0.3
+                             douyin_content_plan / rqalpha_decision / release_audit_v0.3 /
+                             governance / governance_audit
 learning/week01/             第 1 周 Python 练习 GUI + 自动检查器
 ```
 
@@ -148,6 +163,7 @@ learning/week01/             第 1 周 Python 练习 GUI + 自动检查器
 6. **缺失因子与回测规则**：旧版“缺失因子跳过并再归一化”会把缺动量的新上市股票偏向剩余因子（001280 曾进前 10，157/2790 持仓月受影响）；v0.3 默认改为**中性 0**，并保留严格完整/旧口径对照；回测仍为自研月频引擎（未接 RQAlpha 撮合），未模拟跌停/停牌卖不出、冲击成本、容量、融券。下一轮已计划补 RQAlpha 适配器做交叉校验，见 [docs/rqalpha_decision.md](docs/rqalpha_decision.md)。
 7. **免费数据源**：腾讯/东方财富接口可能延迟、限频或变更；基金净值为最近公布值（T+1，QDII 更晚）；who-is-the-best-manager 为非商用许可，仅用于研究学习。
 8. **红队审查 60/100**：四位基金经理红队认为这是“统计诚实度较高、但风格暴露与叙事未闭环”的教学/研究终端；详细证据、评分与改进实验见 [docs/adversarial_review.md](docs/adversarial_review.md)。
+9. **治理与样本外污染（v0.4）**：v0.3 已观察 2019–2024（量价到 2026-09），原预注册草案的“2024 样本外”已被污染；v0.4 将 2024 标为 legacy，2025–2026 为准样本外（默认锁定，需授权+日志），唯一干净 holdout 是 2026-12-01 之后。OOS 门禁按**实现持有窗口**（首个 exec_date 至最后 next_exec_date）判定：2019–2024 信号窗持有至 2025-02，因此也需授权；界面默认安全窗口为 2019–2023（持有至 2024-02）。印花税默认平铺 5bp（2023-08 前实际 10bp）未切换；整手/T+1 卖出/ST/tick size/冲击成本/容量未建模；OOS 门禁是本地程序化+日志门禁，不是 OS 级权限隔离；无人工上线批准（规则/政策 review 均为 PENDING_HUMAN_REVIEW）。详见 [docs/governance.md](docs/governance.md)。
 
 ## 文档索引
 
@@ -160,6 +176,8 @@ learning/week01/             第 1 周 Python 练习 GUI + 自动检查器
 - [docs/adversarial_review.md](docs/adversarial_review.md) — 四经理红队审查摘要与系统回应（完整版 [adversarial_review_full.md](docs/adversarial_review_full.md)）
 - [docs/adversarial_evidence.md](docs/adversarial_evidence.md) — 自动证据包
 - [docs/release_audit_v0.3.md](docs/release_audit_v0.3.md) — 发布前全面验收报告
+- [docs/governance.md](docs/governance.md) — v0.4 治理与审计硬门禁：规则映射、配置版本、审计表/试验库/OOS/DSR/PBO/安全/上线门禁、假设与回滚
+- [docs/governance_audit.md](docs/governance_audit.md) — 预注册过拟合审计包（7 预设、PBO、DSR、前后半段、完整审计表）
 - [docs/usage_guide.md](docs/usage_guide.md) — 使用教程（桌面版/浏览器/智能搜索/红队/数据更新）
 - [docs/opensource_release.md](docs/opensource_release.md) — 开源发布清单与合规说明
 - [docs/douyin_content_plan.md](docs/douyin_content_plan.md) — 抖音内容选题与脚本提纲

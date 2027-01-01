@@ -1,0 +1,66 @@
+{
+  "schema_version": "1.0.0",
+  "version": "hypotheses-1.0.0",
+  "effective_from": "2027-01-01",
+  "hypotheses": [
+    {
+      "id": "EXPLORATORY",
+      "title": "未预注册的探索性运行",
+      "statement": "非预注册的界面浏览、诊断或临时参数查看；不用于确认性推断，也不得写成研究结论。",
+      "economic_mechanism": "不适用（探索性）",
+      "status": "exploratory",
+      "registered_at": "2027-01-01",
+      "registered_by": "system",
+      "sample_start": null,
+      "sample_end": null,
+      "metric": "不适用",
+      "decision_rule": "永远不得作为晋升证据；仅用于调试/展示。",
+      "max_trials": null,
+      "active": true,
+      "change_log": []
+    },
+    {
+      "id": "H-2027-01-OVERFIT",
+      "title": "既有 7 预设的多重检验/过拟合审计",
+      "statement": "在 2019-01-31..2023-12-31 区间、规则默认成本（单边 10bp + 卖出印花税 5bp）与流动性下限 0 下，对 7 个既有策略预设运行月频回测：不存在任一预设同时满足 Deflated Sharpe 后验概率 DSR >= 0.95 且组合对称交叉验证 PBO < 0.50。",
+      "economic_mechanism": "负向对照/方法学审计：检验既有预设是否只是同一数据上多次尝试的产物；不主张新 alpha。若被证伪，说明有预设需要进入挑战者复核，但仍不等于可上线。",
+      "status": "registered",
+      "registered_at": "2027-01-01",
+      "registered_by": "claude-code (pre-run, per user rulebook directive; not human approval)",
+      "sample_start": "2019-01-31",
+      "sample_end": "2023-12-31",
+      "metric": "DSR (monthly returns, N=7 preset trials, variance across preset monthly Sharpe) and PBO (CSCV, S=8 sub-periods)",
+      "decision_rule": "若任一预设 DSR >= 0.95 且 PBO < 0.50，则拒绝 H0'（标记为需挑战者复核，不得上线）；否则维持 research_only_not_approved。无论结果如何，全部 7 个预设均写入 trial registry。",
+      "max_trials": 20,
+      "active": true,
+      "change_log": [
+        {
+          "date": "2027-01-01",
+          "change": "initial registration before running scripts/governance_audit.py",
+          "reason": "rule 3 requires hypotheses before experiments and recorded search budget",
+          "changed_by": "claude-code"
+        },
+        {
+          "date": "2027-01-01",
+          "change": "clarified realized holding window 2019-02-01..2024-02-01; stage labelled legacy_observed_2024_contaminated; decision rule, signal window and N=7 unchanged",
+          "reason": "realized-window OOS gate fix after independent audit; no locked OOS crossed",
+          "changed_by": "claude-code"
+        }
+      ]
+    }
+  ],
+  "change_log": [
+    {
+      "date": "2027-01-01",
+      "change": "initialize hypotheses registry with EXPLORATORY and H-2027-01-OVERFIT",
+      "reason": "governance v0.4 hard gates",
+      "changed_by": "claude-code"
+    },
+    {
+      "date": "2027-01-01",
+      "change": "appended realized-window clarification to H-2027-01-OVERFIT change_log",
+      "reason": "audit remediation (GAP-03)",
+      "changed_by": "claude-code"
+    }
+  ]
+}

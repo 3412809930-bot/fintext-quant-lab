@@ -4,7 +4,7 @@
 
 - 样本：沪深300 当前成分 300 只；月度截面；72 个月（2019-01 至 2024-12，前瞻收益窗口与回测一致：月末信号 → 下一交易日收盘 → 下一月末后首个交易日收盘）
 - 方法：
-  1. 每月因子值 × 下期收益的 Spearman Rank IC；Newey-West HAC t（滞后 4 期）；
+  1. 每月因子值 × 下期收益的 Spearman Rank IC；Newey-West HAC t（自动滞后 floor(4·(n/100)^(2/9))，60–100 个月≈3 期；v0.4 更正旧稿的“滞后 4 期”）；
   2. 31 个因子间 Bonferroni 类控制用 **Benjamini-Hochberg FDR q 值**（基于 HAC 双侧 p）；
   3. **增量检验**：Fama-MacBeth 月度截面回归，控制 `small_size`、`value_inv_tobinq`、`momentum_12_1`、`low_vol_60d`（当月 rank 标准化到 [-1,1]），对因子斜率做 NW t；对 31 个 FM p 值再做 BH-FDR；
   4. 因子相关矩阵（月截面 Spearman 均值）→ 阈值 0.75 聚类 + 有效独立因子数 `(Σλ)²/Σλ²`；

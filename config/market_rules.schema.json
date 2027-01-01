@@ -1,0 +1,541 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fintext-quant-lab.local/schemas/market_rules.schema.json",
+  "title": "FinText Quant Lab market rules / backtest assumptions",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "rules_version",
+    "effective_from",
+    "description",
+    "market",
+    "execution",
+    "costs",
+    "statistics",
+    "demo",
+    "review"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "rules_version": {
+      "type": "string",
+      "minLength": 3
+    },
+    "effective_from": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 10
+    },
+    "market": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "timezone",
+        "trading_sessions",
+        "calendar_source",
+        "settlement",
+        "price_limit_rules",
+        "lot_size_shares",
+        "lot_size_modeled",
+        "t_plus_one_sell_constraint_modeled",
+        "st_filter_modeled",
+        "source_note",
+        "tick_size_rules"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "timezone": {
+          "type": "string"
+        },
+        "trading_sessions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "open",
+              "close"
+            ],
+            "properties": {
+              "open": {
+                "type": "string",
+                "pattern": "^\\d{2}:\\d{2}$"
+              },
+              "close": {
+                "type": "string",
+                "pattern": "^\\d{2}:\\d{2}$"
+              }
+            }
+          }
+        },
+        "calendar_source": {
+          "type": "string"
+        },
+        "settlement": {
+          "type": "string"
+        },
+        "price_limit_rules": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "main_board_pct",
+            "chinext_star_pct",
+            "bse_pct",
+            "st_pct",
+            "first_days_exception",
+            "implementation",
+            "limit_up_tolerance_abs",
+            "source"
+          ],
+          "properties": {
+            "main_board_pct": {
+              "type": "number",
+              "default": 10.0
+            },
+            "chinext_star_pct": {
+              "type": "number",
+              "default": 20.0
+            },
+            "bse_pct": {
+              "type": "number",
+              "default": 30.0
+            },
+            "st_pct": {
+              "type": "number",
+              "default": 5.0
+            },
+            "first_days_exception": {
+              "type": "string"
+            },
+            "implementation": {
+              "type": "string"
+            },
+            "limit_up_tolerance_abs": {
+              "type": "number",
+              "minimum": 0,
+              "default": 0.005
+            },
+            "source": {
+              "type": "string"
+            }
+          }
+        },
+        "lot_size_shares": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 100
+        },
+        "lot_size_modeled": {
+          "type": "boolean",
+          "default": false
+        },
+        "t_plus_one_sell_constraint_modeled": {
+          "type": "boolean",
+          "default": false
+        },
+        "st_filter_modeled": {
+          "type": "boolean",
+          "default": false
+        },
+        "source_note": {
+          "type": "string"
+        },
+        "tick_size_rules": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "stock_cny",
+            "fund_etf_cny",
+            "modeled",
+            "source"
+          ],
+          "properties": {
+            "stock_cny": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "default": 0.01
+            },
+            "fund_etf_cny": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "default": 0.001
+            },
+            "modeled": {
+              "type": "boolean",
+              "default": false
+            },
+            "source": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rebalance_frequency",
+        "signal_time",
+        "execution_time",
+        "holding_end",
+        "weighting",
+        "default_top_n",
+        "allowed_top_n",
+        "missing_factor_policy",
+        "missing_factor_policies",
+        "liquidity_floor",
+        "tradability"
+      ],
+      "properties": {
+        "rebalance_frequency": {
+          "type": "string",
+          "enum": [
+            "monthly"
+          ]
+        },
+        "signal_time": {
+          "type": "string"
+        },
+        "execution_time": {
+          "type": "string"
+        },
+        "holding_end": {
+          "type": "string"
+        },
+        "weighting": {
+          "type": "string",
+          "enum": [
+            "equal"
+          ]
+        },
+        "default_top_n": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 30
+        },
+        "allowed_top_n": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "minItems": 1
+        },
+        "missing_factor_policy": {
+          "type": "string",
+          "enum": [
+            "zero",
+            "strict",
+            "renormalise"
+          ],
+          "default": "zero"
+        },
+        "missing_factor_policies": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "zero",
+              "strict",
+              "renormalise"
+            ]
+          },
+          "minItems": 1
+        },
+        "liquidity_floor": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "adv_window_days",
+            "min_periods",
+            "default_min_amount_cny"
+          ],
+          "properties": {
+            "adv_window_days": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 20
+            },
+            "min_periods": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 10
+            },
+            "default_min_amount_cny": {
+              "type": "number",
+              "minimum": 0,
+              "default": 0.0
+            }
+          }
+        },
+        "tradability": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "exclude_suspended_buy",
+            "exclude_limit_up_buy",
+            "exclude_limit_down_sell",
+            "exclude_suspended_sell",
+            "note"
+          ],
+          "properties": {
+            "exclude_suspended_buy": {
+              "type": "boolean",
+              "default": true
+            },
+            "exclude_limit_up_buy": {
+              "type": "boolean",
+              "default": true
+            },
+            "exclude_limit_down_sell": {
+              "type": "boolean",
+              "default": false
+            },
+            "exclude_suspended_sell": {
+              "type": "boolean",
+              "default": false
+            },
+            "note": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "costs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model_version",
+        "one_way_cost_bps",
+        "one_way_cost_includes",
+        "commission_bps",
+        "slippage_bps",
+        "stamp_duty_bps_sell",
+        "stamp_duty_timing",
+        "stamp_duty_schedule",
+        "stamp_duty_schedule_applied",
+        "stamp_duty_schedule_note",
+        "cost_sensitivity_bps",
+        "market_impact_modeled",
+        "source_note"
+      ],
+      "properties": {
+        "model_version": {
+          "type": "string"
+        },
+        "one_way_cost_bps": {
+          "type": "number",
+          "minimum": 0,
+          "default": 10.0
+        },
+        "one_way_cost_includes": {
+          "type": "string"
+        },
+        "commission_bps": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "slippage_bps": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "stamp_duty_bps_sell": {
+          "type": "number",
+          "minimum": 0,
+          "default": 5.0
+        },
+        "stamp_duty_timing": {
+          "type": "string"
+        },
+        "stamp_duty_schedule": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "effective_from",
+              "effective_to",
+              "bps_sell",
+              "source"
+            ],
+            "properties": {
+              "effective_from": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "effective_to": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "bps_sell": {
+                "type": "number",
+                "minimum": 0
+              },
+              "source": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "stamp_duty_schedule_applied": {
+          "type": "boolean",
+          "default": false
+        },
+        "stamp_duty_schedule_note": {
+          "type": "string"
+        },
+        "cost_sensitivity_bps": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "minItems": 1
+        },
+        "market_impact_modeled": {
+          "type": "boolean",
+          "default": false
+        },
+        "source_note": {
+          "type": "string"
+        }
+      }
+    },
+    "statistics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "trading_days_per_year",
+        "risk_free_rate_annual",
+        "risk_free_rate_note",
+        "bootstrap_block_months",
+        "bootstrap_draws",
+        "bootstrap_seed",
+        "newey_west_lag_rule",
+        "newey_west_lag_override",
+        "newey_west_lag_note",
+        "fdr_method"
+      ],
+      "properties": {
+        "trading_days_per_year": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 252
+        },
+        "risk_free_rate_annual": {
+          "type": "number",
+          "default": 0.015
+        },
+        "risk_free_rate_note": {
+          "type": "string"
+        },
+        "bootstrap_block_months": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 6
+        },
+        "bootstrap_draws": {
+          "type": "integer",
+          "minimum": 100,
+          "default": 1500
+        },
+        "bootstrap_seed": {
+          "type": "integer",
+          "default": 42
+        },
+        "fdr_method": {
+          "type": "string",
+          "default": "Benjamini-Hochberg"
+        },
+        "newey_west_lag_rule": {
+          "type": "string"
+        },
+        "newey_west_lag_override": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "newey_west_lag_note": {
+          "type": "string"
+        }
+      }
+    },
+    "demo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "default_capital_cny"
+      ],
+      "properties": {
+        "default_capital_cny": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 1000000.0
+        }
+      }
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "reviewed_by",
+        "reviewed_at",
+        "scope",
+        "note"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "PENDING_HUMAN_REVIEW",
+            "HUMAN_REVIEWED"
+          ]
+        },
+        "reviewed_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reviewed_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scope": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

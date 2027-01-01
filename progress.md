@@ -99,3 +99,29 @@
 - 最终自测：pytest **23 passed**；AppTest 12 页 0 异常；搜索回归（601869/688166/600880/007466/016452/000300）；desktop --smoke OK；attribution_evidence/monthly_review 重生成一致。
 - 开源发布：clean root commit `b48e359`（旧历史保留本地 `archive-private` 分支）、tag `v0.3.0`；GitHub 仓库已 PUBLIC，description/topics 已设，Release v0.3.0 已创建：https://github.com/3412809930-bot/fintext-quant-lab/releases/tag/v0.3.0 ；使用教程/开源清单/抖音选题已写。
 - 下一轮：RQAlpha 适配器交叉校验、P0 历史时点成分+退市收益、P1 cninfo 2024–2025 年报/真实披露日/ROE/FCF/文本事件、P2 冲击成本/容量、L0 W2/W3 教学。
+
+
+## Session: 2027-01-01 — v0.4 治理硬门禁（按用户《量化系统开发规则》优化）
+
+- 先读后写：读取 `backtest.py`/`validation.py`/`config.py`/`status.py`/`monthly_review.py`/`attribution_audit.py`/`app.py`/`tests`/`config/`/`docs` 后给出影响面；未修改数据缓存/因子定义/策略权重/回测数学。旧口径复算一致：multifactor 2019–2024 年化 19.4552%、夏普 0.8822、最大回撤 -30.1818%。
+- 新增配置（schema + 默认值 + 版本）：`config/market_rules.json`（`cn-a-share-research-1.0.0`：交易时段/T+1/涨跌停容差 0.005/整手 100 股/费用 10bp+5bp/执行时点/统计默认值；含印花税 2023-08-28 前 10bp 后 5bp 的 schedule 来源 gov.cn，但 `stamp_duty_schedule_applied=false` 保历史可比）、`config/research_policy.json`（`research-policy-1.0.0`：样本窗口/OOS 锁定 2024-12-31/搜索预算/多重检验/上线门禁）、`config/hypotheses.json`（EXPLORATORY + H-2027-01-OVERFIT，含 change_log）；三个 `.schema.json` + `rules.py` 校验（失败 fail-closed）。
+- 新增模块：`audit.py`（审计表必填路径/校验/尾部风险/滚动 12 月稳定性/audit_to_frame）、`registry.py`（git+数据 SHA-256 版本、trial registry 追加、OOS 门禁+访问日志、搜索预算、hypothesis 窗口、人工上线门禁/approval）；`validation.py` 增 `deflated_sharpe_ratio`、`probability_of_backtest_overfitting`（CSCV）。
+- `backtest.py`：默认值全部读 rules；强制 build+validate 审计表；每次调用（含失败/blocked）写 trial registry；新增 `authorize_oos/hypothesis_id/purpose/source` keyword-only 参数与 `BacktestResult.audit`；容量代理（最低持仓 20 日 ADV 的 10%）、尾部风险（偏度/峰度/VaR95/CVaR95/Sortino/monthly_sr）、DSR、滚动稳定性、lookahead 检查；`cost_sensitivity` 透传并逐成本档入库。接口向后兼容，默认数值不变。
+- OOS 口径诚实修订：v0.3 已看 2019–2024（量价至 2026-09）→ 2024 改标 `legacy_observed_2024_contaminated`；2025-01-01 起准样本外，`end > 2024-12-31` 需 `authorize_oos=True` 或 `FINTEXT_OOS_UNLOCK=1`，授权访问写 `results/oos_access_log.jsonl`；脚本 `monthly_review/attribution_audit/adversarial_evidence` 加 `--authorize-oos` 人类开关（默认不读/启动拒绝）；界面回测页默认只给 legacy 区间，勾选授权框才显示准样本外选项；展示页对已发布量价 2026 结果显式传 `authorize_oos=True`（记日志）。`docs/preregistration.md` 追加 §10 修订记录（保留原文）。
+- 预注册审计 `scripts/governance_audit.py` 运行（H-2027-01-OVERFIT，2019-01-31..2023-12-31，7 预设，60 个月）：全部 7 条 completed 写入 `results/trial_registry.jsonl`。**PBO=0.314**（CSCV S=8，70 组合）；DSR(N=7)：illiquidity **0.9727**（≥0.95）、price_trend_dedup 0.9499、price_trend 0.9364、multifactor 0.8741、all_factors 0.8316、quality_value 0.7789、text_alpha 0.7452 → 假设被拒绝，`illiquidity` 标“挑战者复核”（非上线）；前后半段：illiquidity 年化 54.5%→15.1%、夏普 1.70→0.66；multifactor 39.8%→-3.5%；产物 `docs/governance_audit.md`、`results/governance_audit.json`（本地）。
+- 安全：`scripts/security_check.py` 通过（85 项目文件/81 文本文件；无 secret-like、无个人绝对路径、核心模块无网络 import、.gitignore 覆盖 data/results/.env）；`.claude/settings.json` 设置 Read deny（data/watchlist.json、data/raw/**、.env* 等）。
+- 测试：pytest **39 passed**（新增 governance 14 + DSR/PBO 2；conftest 把治理日志隔离到 tmp）；`ruff check` 全部通过（修 16 个既有 pyflakes 问题 + 新增配置）；AppTest：策略回测/系统状态/方法与数据 0 异常；旧口径指标逐项一致。
+- 文档：`docs/governance.md`（规则映射/配置/门禁/假设/回滚/DoD）、`docs/governance_audit.md`（自动生成）；更新 README、usage_guide、continuous_learning、statistical_audit（v0.4 附注）、architecture、preregistration §10、task_plan、findings、progress。
+- 未 commit / 未 push（用户未要求）。下一轮：原计划 RQAlpha 适配器、P0 历史时点成分+退市收益、P1 cninfo 2024–2025 年报、P2 冲击成本/容量、研究报告与 L0 W2/W3 教学。
+
+### 二次修复（2027-01-01，独立审计后）
+- OOS 门禁改为按实现持有窗口（首个 exec_date→最后 next_exec_date）拦截；2019–2024 信号窗因持有至 2025-02-05 现需授权；默认安全窗改为信号 2019–2023（持有至 2024-02-01）；H-2027-01 诚实标 `legacy_observed_2024_contaminated` 并在 hypotheses change_log 记录。
+- 侧栏新增人工「授权查看准样本外展示」；总览/预测/模拟盘/对抗审查/系统状态未授权时自动使用安全窗（AppTest 12 页 0 异常、默认 0 条 OOS 日志）；回测页授权勾选路径 0 异常。
+- 配置升级：rules_version `cn-a-share-research-1.0.1`（新增 tick_size_rules、HAC 滞后规则字段、review 元数据）、policy_version `research-policy-1.0.1`（默认回测终点 2023-12-31、required_scopes、review）；`rules.py` 计算 `config_hash` 并按 mtime/size 缓存；审计/trial 写入 config_hash；`trading_days_per_year`/`limit_up_tolerance_abs` 接入引擎/界面。
+- DSR 试验池只取 registry 已完成且按配置键（含权重签名）去重、排除当前重复配置；旧月度日志不再混入；每日 round 上限 60 已实现。`record_trial` 要求显式 hypothesis_id/status 并强制覆写运行时版本字段。
+- `launch_status` 需同时满足策略 approval + 覆盖全部 required_scopes 的 approval + rules/policy review=HUMAN_REVIEWED；当前均 PENDING。
+- 子进程环境清理 `sanitized_skill_env`（去除 API token 等）；`.claude/settings.json` 增 `Read(./results/**)`；Streamlit 绑定 127.0.0.1。
+- 移除选择阶段的 `price_n.notna()` 与 benchmark `bfill()`；新增 `n_priced`；旧口径指标与 v0.3 完全一致（multifactor 2019–2024 年化 19.4552%、夏普 0.8822、回撤 -30.1818%）。
+- 文档更正 HAC 滞后口径（自动规则 60–100 月≈3 期）；红队历史文档加 v0.3 快照横幅；治理文档新增 §11 审计修复与未解决项。
+- 复测：pytest **39 passed**；ruff 通过；security_check 通过；AppTest 12 页 0 异常；governance_audit 重跑（registry total=14，PBO=0.314，illiquidity DSR=0.9727，仍为挑战者复核、不宣布上线）。
+- 用户要求：完成后 commit 并推送到 GitHub。

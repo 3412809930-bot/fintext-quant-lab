@@ -251,3 +251,180 @@ def fama_macbeth_coef(panel: pd.DataFrame, factor: str, controls: list[str],
         if np.isfinite(beta[1]):
             out[pd.Timestamp(date)] = float(beta[1])
     return pd.Series(out, dtype=float).sort_index()
+
+
+# ---------------------------------------------------------------------------
+# Multiple-testing / overfitting adjustments (v0.4 governance)
+# ---------------------------------------------------------------------------
+EULER_MASCHERONI = 0.5772156649015329
+
+
+def deflated_sharpe_ratio(returns, n_trials: int, sr_variance: float | None = None,
+                          trial_sharpes: list[float] | None = None,
+                          sr_benchmark: float = 0.0) -> dict:
+    """Deflated Sharpe Ratio (Bailey & Lopez de Prado 2014).
+
+    Parameters
+    ----------
+    returns : array-like
+        Per-period (monthly) strategy returns.
+    n_trials : int
+        Number of strategy configurations tried on the same data (search count).
+    sr_variance : float, optional
+        Variance of per-period Sharpe ratios across trials. If omitted and
+        ``trial_sharpes`` (length >= 2) is provided, it is computed with ddof=1.
+    trial_sharpes : list[float], optional
+        Per-period Sharpe ratios of the searched trials (including or excluding
+        the current trial consistently).
+    sr_benchmark : float
+        Baseline Sharpe before deflation (default 0).
+
+    Returns
+    -------
+    dict with dsr_prob, sr_period, sr0 (expected max Sharpe under the null),
+    sr_variance, n_trials, T, skew, kurtosis_raw, status.
+    """
+    s = clean_series(returns)
+    T = len(s)
+    out = {
+        "dsr_prob": np.nan, "sr_period": np.nan, "sr0": np.nan,
+        "sr_variance": np.nan, "n_trials": int(n_trials), "T": int(T),
+        "skew": np.nan, "kurtosis_raw": np.nan, "status": "not_computed",
+    }
+    if T < 4:
+        out["status"] = "not_computed: need >=4 observations"
+        return out
+    arr = s.to_numpy(dtype=float)
+    mu = float(arr.mean())
+    sd = float(arr.std(ddof=1))
+    if not np.isfinite(sd) or sd <= 0:
+        out["status"] = "not_computed: zero variance"
+        return out
+    sr = mu / sd
+    out["sr_period"] = sr
+    if n_trials < 2:
+        out["status"] = "not_computed: need >=2 trials for multiple-testing deflation"
+        return out
+    if sr_variance is None:
+        if trial_sharpes is None or len(trial_sharpes) < 2:
+            out["status"] = "not_computed: sr_variance / trial_sharpes unavailable"
+            return out
+        tv = np.asarray([float(x) for x in trial_sharpes if np.isfinite(x)], dtype=float)
+        if len(tv) < 2:
+            out["status"] = "not_computed: fewer than 2 finite trial Sharpes"
+            return out
+        sr_variance = float(np.var(tv, ddof=1))
+    sr_variance = float(sr_variance)
+    out["sr_variance"] = sr_variance
+    if not np.isfinite(sr_variance) or sr_variance <= 0:
+        out["status"] = "not_computed: non-positive cross-trial Sharpe variance"
+        return out
+    skew = float(s.skew()) if T >= 3 else 0.0
+    excess_kurt = float(s.kurt()) if T >= 4 else 0.0
+    if not np.isfinite(skew):
+        skew = 0.0
+    if not np.isfinite(excess_kurt):
+        excess_kurt = 0.0
+    kurt_raw = excess_kurt + 3.0
+    out["skew"], out["kurtosis_raw"] = skew, kurt_raw
+
+    n = float(max(int(n_trials), 2))
+    z1 = float(stats.norm.ppf(1.0 - 1.0 / n))
+    z2 = float(stats.norm.ppf(1.0 - 1.0 / (n * np.e)))
+    sr0 = float(np.sqrt(sr_variance) * ((1.0 - EULER_MASCHERONI) * z1 + EULER_MASCHERONI * z2))
+    out["sr0"] = sr0
+
+    var_term = 1.0 - skew * sr + (kurt_raw - 1.0) / 4.0 * sr ** 2
+    if not np.isfinite(var_term) or var_term <= 0:
+        out["status"] = "not_computed: invalid variance term (skew/kurtosis/SR)"
+        return out
+    z = (sr - max(sr0, sr_benchmark)) * np.sqrt(T - 1.0) / np.sqrt(var_term)
+    out["dsr_prob"] = float(stats.norm.cdf(z))
+    out["status"] = "computed"
+    return out
+
+
+def probability_of_backtest_overfitting(returns_matrix: pd.DataFrame, n_splits: int = 8,
+                                        metric: str = "sharpe") -> dict:
+    """Probability of Backtest Overfitting via CSCV (Bailey et al. 2015).
+
+    Parameters
+    ----------
+    returns_matrix : DataFrame (T months x N strategy variants), per-period returns.
+    n_splits : int, even number of contiguous sub-periods (S). Combination count
+        is C(S, S/2); default S=8 -> 70 splits.
+    metric : {"sharpe"} performance metric on each half.
+
+    Returns
+    -------
+    dict with pbo (fraction of splits where the IS-best strategy has below-median
+    OOS rank), n_trials, n_months, n_splits, n_combinations, status.
+    """
+    from itertools import combinations
+
+    out = {
+        "pbo": np.nan, "n_trials": 0, "n_months": 0, "n_splits": int(n_splits),
+        "n_combinations": 0, "metric": metric, "status": "not_computed",
+    }
+    if not isinstance(returns_matrix, pd.DataFrame):
+        returns_matrix = pd.DataFrame(returns_matrix)
+    mat = returns_matrix.replace([np.inf, -np.inf], np.nan).dropna(how="any")
+    T, N = mat.shape
+    out["n_trials"], out["n_months"] = int(N), int(T)
+    if metric != "sharpe":
+        out["status"] = f"not_computed: unsupported metric {metric!r}"
+        return out
+    if N < 2:
+        out["status"] = "not_computed: need >=2 strategy variants"
+        return out
+    if n_splits < 2 or n_splits % 2 != 0:
+        out["status"] = "not_computed: n_splits must be an even integer >=2"
+        return out
+    if T < n_splits * 2:
+        out["status"] = "not_computed: need >= 2*n_splits months"
+        return out
+
+    arr = mat.to_numpy(dtype=float)
+    blocks = np.array_split(np.arange(T), n_splits)
+    half = n_splits // 2
+
+    def _sharpe(x: np.ndarray) -> np.ndarray:
+        mu = x.mean(axis=0)
+        sd = x.std(axis=0, ddof=1)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            sr = np.where(sd > 0, mu / sd, -np.inf)
+        return sr
+
+    combos = list(combinations(range(n_splits), half))
+    overfit = 0
+    valid = 0
+    for is_ids in combos:
+        is_set = set(is_ids)
+        oos_ids = [i for i in range(n_splits) if i not in is_set]
+        is_rows = np.concatenate([blocks[i] for i in is_ids])
+        oos_rows = np.concatenate([blocks[i] for i in oos_ids])
+        sr_is = _sharpe(arr[is_rows])
+        sr_oos = _sharpe(arr[oos_rows])
+        if not np.any(np.isfinite(sr_is)) or not np.any(np.isfinite(sr_oos)):
+            continue
+        best = int(np.nanargmax(np.where(np.isfinite(sr_is), sr_is, -np.inf)))
+        best_oos = sr_oos[best]
+        if not np.isfinite(best_oos):
+            overfit += 1
+            valid += 1
+            continue
+        # relative rank in (0,1): rank / (N+1), ties averaged
+        less = int(np.sum(sr_oos < best_oos))
+        eq = int(np.sum(sr_oos == best_oos))
+        avg_rank = less + (eq + 1.0) / 2.0
+        omega = avg_rank / (N + 1.0)
+        if omega <= 0.5:
+            overfit += 1
+        valid += 1
+    out["n_combinations"] = int(valid)
+    if valid == 0:
+        out["status"] = "not_computed: no valid CSCV combinations"
+        return out
+    out["pbo"] = float(overfit / valid)
+    out["status"] = "computed"
+    return out
